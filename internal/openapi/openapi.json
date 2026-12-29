@@ -10284,7 +10284,8 @@
                             "competition_status",
                             "team_by_organizer",
                             "entrant_status",
-                            "own_entrant"
+                            "own_entrant",
+                            "directory_unavailable"
                         ]
                     },
                     "members": {
@@ -12097,7 +12098,8 @@
                     "team_by_organizer",
                     "entrant_status",
                     "own_entrant",
-                    "not_team_captain"
+                    "not_team_captain",
+                    "directory_unavailable"
                 ],
                 "type": "string",
                 "x-enum-varnames": [
@@ -12113,7 +12115,8 @@
                     "TeamRefusedOrganizers",
                     "TeamRefusedInactive",
                     "TeamRefusedOwn",
-                    "TeamRefusedCaptain"
+                    "TeamRefusedCaptain",
+                    "TeamRefusedUnknown"
                 ]
             },
             "competition.WrongFlags": {
@@ -30001,7 +30004,7 @@
         },
         "/competitions/my-teams": {
             "get": {
-                "description": "Çağıranın etkin bileti olan etkinliklerin, kaydı açık (open) ve takım alan yarışmaları ile içinde olduğu takımlar; başlangıcı en geç olan etkinlik önce. canEnter şu an takım açıp katılabileceğini söyler; hayır ise enterRefusal nedenidir ve istek aynı kodu alır: competition_status, ticket_taken (yarışmada zaten yer alıyor), judge_assigned (yarışmanın jürisinde). team null ise kişi o yarışmada bir takımda değil. Kaptan, üyelerin kendi açtığı takımda en eski hesaplı üyedir; ayrılınca sıradaki olur. Düzenleyicinin kurduğu takımın kaptanı yoktur. inviteExpiresAt yalnız kaptana gelir; kodun kendisi yalnız üretildiğinde görünür. Taslak ve arşivdeki yarışmalar ile taslak etkinliğinkiler gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken yol bir yarışma kimliği diye okunur: 400 invalid_id). Yetki: oturum açmış her kişi.",
+                "description": "Çağıranın etkin bileti olan etkinliklerin, kaydı açık (open) ve takım alan yarışmaları ile içinde olduğu takımlar; başlangıcı en geç olan etkinlik önce. canEnter şu an takım açıp katılabileceğini söyler; hayır ise enterRefusal nedenidir ve istek aynı kodu alır: competition_status, ticket_taken (yarışmada zaten yer alıyor), judge_assigned (yarışmanın jürisinde). team null ise kişi o yarışmada bir takımda değil. Kaptan, üyelerin kendi açtığı takımda en eski hesaplı üyedir; ayrılınca sıradaki olur. Düzenleyicinin kurduğu takımın kaptanı yoktur. canLeave şu an ayrılabileceğini söyler; hayır ise leaveRefusal nedenidir ve istek aynı kodu alır: competition_status, team_by_organizer, entrant_status, own_entrant, directory_unavailable (kişinin yetkisi şu an okunamıyor, birazdan yeniden sorun). inviteExpiresAt yalnız kaptana gelir; kodun kendisi yalnız üretildiğinde görünür. Taslak ve arşivdeki yarışmalar ile taslak etkinliğinkiler gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken yol bir yarışma kimliği diye okunur: 400 invalid_id). Yetki: oturum açmış her kişi.",
                 "operationId": "listMyCompetitionTeams",
                 "responses": {
                     "200": {
@@ -30035,7 +30038,7 @@
                                 }
                             }
                         },
-                        "description": "Servis hesabı"
+                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi"
                     }
                 },
                 "security": [
@@ -40191,6 +40194,16 @@
                             }
                         },
                         "description": "Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin yetkisi Keycloak'tan okunamadı, hiçbir şey yazılmadı (directory_unavailable; Retry-After)"
                     }
                 },
                 "security": [
@@ -40312,6 +40325,16 @@
                             }
                         },
                         "description": "Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin yetkisi Keycloak'tan okunamadı, hiçbir şey yazılmadı (directory_unavailable; Retry-After)"
                     }
                 },
                 "security": [
@@ -40536,7 +40559,7 @@
         },
         "/competitions/{id}/teams/mine/leave": {
             "post": {
-                "description": "Çağıranı takımından çıkarır; başka bir takım açabilir ya da katılabilir. Takımın davet kodu geçersiz olur. Kaptan ayrılırsa sıradaki en eski hesaplı üye kaptandır. Son üye ayrılınca takım yarışmadan çekilmiş (withdrawn) olur, adı alınmış kalır. Ayrılma yarışmanın geçmişine yazılır (member_left, basis entrant). Yalnız yarışmanın kaydı açıkken (open) ve üyelerin kendi açtığı takımda; düzenleyicinin kurduğu takımdan düzenleyici çıkarır. Yarışmayı düzenleme yetkisi de olan kişi takımından kendisi ayrılamaz (403 own_entrant): ayrılsa başkalarının teslimini okuyabilirdi. Yanıttaki team null'dır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kendi üyesi.",
+                "description": "Çağıranı takımından çıkarır; başka bir takım açabilir ya da katılabilir. Takımın davet kodu geçersiz olur. Kaptan ayrılırsa sıradaki en eski hesaplı üye kaptandır. Son üye ayrılınca takım yarışmadan çekilmiş (withdrawn) olur, adı alınmış kalır. Ayrılma yarışmanın geçmişine yazılır (member_left, basis entrant). Yalnız yarışmanın kaydı açıkken (open) ve üyelerin kendi açtığı takımda; düzenleyicinin kurduğu takımdan düzenleyici çıkarır. Yarışmayı düzenleyebilen ya da düzenleyicilerin gördüğünü okuyabilen kişi takımından kendisi ayrılamaz (403 own_entrant): ayrılsa yarışırken ona kapalı olanı okuyabilirdi. Yanıttaki team null'dır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kendi üyesi.",
                 "operationId": "leaveCompetitionTeam",
                 "parameters": [
                     {
@@ -40589,7 +40612,7 @@
                                 }
                             }
                         },
-                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi, ya da çağıran yarışmayı düzenleyebiliyor (own_entrant)"
+                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi, ya da çağıran yarışmayı düzenleyebiliyor ya da düzenleyici gibi okuyabiliyor (own_entrant)"
                     },
                     "404": {
                         "content": {
@@ -40630,6 +40653,16 @@
                             }
                         },
                         "description": "Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin yetkisi Keycloak'tan okunamadı, hiçbir şey yazılmadı (directory_unavailable; Retry-After)"
                     }
                 },
                 "security": [

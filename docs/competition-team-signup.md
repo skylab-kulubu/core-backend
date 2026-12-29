@@ -20,7 +20,7 @@ All signed in, `Cache-Control: no-store`. Codes:
 | `GET /v1/competitions/my-teams` | any person | the open Competitions that take teams, of the Events they hold an active Ticket of, and every one they are in a team of; with the team, its members' names and what they may do now (`canEnter`, `canLeave`, and why not) |
 | `POST /v1/competitions/{id}/teams` `{teamName}` | who has the Ticket | `201`, a team with them alone in it |
 | `POST /v1/competitions/{id}/teams/join` `{code}` | who has the Ticket | `200`, in the team the code opens. In it already: `200`, nothing changes |
-| `POST /v1/competitions/{id}/teams/mine/leave` | a member who does not run the Competition | `200`, in no team |
+| `POST /v1/competitions/{id}/teams/mine/leave` | a member who neither runs the Competition nor reads it as its organizers do | `200`, in no team |
 | `POST /v1/competitions/{id}/teams/mine/invite` | the captain | `201 {code, expiresAt}`. The code before it opens nothing any more |
 | `DELETE /v1/competitions/{id}/teams/mine/invite` | the captain | `204`, with or without a code |
 
@@ -38,12 +38,20 @@ account, so an organizer puts a guest into a team. A service account is `403`.
   and joins none (`409 ticket_taken`). Neither does one of its judges, nor one
   taken off whose scores still count (`409 judge_assigned`).
 - **An organizer who competes stays.** Whoever may change the Competition, its
-  staff included, does not leave their team (`403 own_entrant`): out of it they
-  would read what the others hand in and their private scores, which one who
-  competes does not ([competition-submissions.md](competition-submissions.md),
+  staff included, or read it as its organizers do, as DK does, does not leave
+  their team (`403 own_entrant`): out of it they would read what the others hand
+  in and their private scores, which one who competes does not
+  ([competition-submissions.md](competition-submissions.md),
   [competition-predictions.md](competition-predictions.md)). It is asked when
   they leave, so also of one who became an organizer after they came in. Another
   organizer takes them out.
+- **What the token does not say, Keycloak does.** Elsewhere a token without an
+  organizer's right is refused. Here it would make an organizer a competitor, so
+  a token that gives no such right is not taken at its word: it may carry no
+  Groups or roles, or be older than they are. Opening, joining and leaving then
+  read from Keycloak what the person may do now. While it does not answer they
+  are `503 directory_unavailable` with `Retry-After`, and nothing is written.
+  `my-teams` is answered all the same, with `canLeave` false for that reason.
 - **The name** follows the rules of an organizer's (`409 team_name_taken`).
 - **The size.** A team with `teamMax` members takes nobody
   (`409 team_full`); without a limit it is 100. A member whose account was
@@ -98,7 +106,8 @@ opened has `openedByMember: true`.
 None of it makes a person one of who ran the Competition: the preview's
 `organizer_awards` counts neither those rows nor who opened their own team. What
 an organizer does here is on their own `basis`, as `leader`, and counts: a team
-they opened or joined is in that warning from the start.
+they opened or joined is in that warning from the start. Who only reads the
+Competition as an organizer runs nothing, and their `basis` is `entrant`.
 
 ## Data
 

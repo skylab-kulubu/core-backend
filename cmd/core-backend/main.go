@@ -1817,12 +1817,6 @@ func main() {
 		competitionFlags = competition.NewFlags(competitions, events, az, competition.NewPostgresFlags(pool, flagKey), competition.WithPublic(publicResults))
 		scored = append(scored, competition.WithFlags())
 	}
-	// The teams the competitors make themselves
-	// (docs/competition-team-signup.md).
-	var competitionTeamSignup *competition.TeamSignup
-	if teamSignupOn {
-		competitionTeamSignup = competition.NewTeamSignup(competitions, events, az, competition.NewPostgresTeamSignup(pool))
-	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
 	var workNotices *workspace.NoticeJob
@@ -1931,6 +1925,12 @@ func main() {
 			media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}),
 		YearMembers: yearMembers,
 	})
+	// The teams the competitors make themselves
+	// (docs/competition-team-signup.md).
+	var competitionTeamSignup *competition.TeamSignup
+	if teamSignupOn {
+		competitionTeamSignup = competition.NewTeamSignup(competitions, events, az, identityService, competition.NewPostgresTeamSignup(pool))
+	}
 	if newsSvc != nil {
 		prepareNewsNotices(newsNotices, sky.NewsNoticeConfigured(), newsSvc, &newsnotice.Sender{
 			Records: news.NewPostgresStore(pool), Mailer: sky, Directory: dir, People: teammail.DirectoryPeople{Directory: dir, Accounts: users},

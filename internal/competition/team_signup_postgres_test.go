@@ -1,6 +1,7 @@
 package competition_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -21,15 +22,32 @@ import (
 // competitors' own to make.
 type signup struct {
 	fixture
-	pool  *pgxpool.Pool
-	teams *competition.TeamSignup
-	id    uuid.UUID
+	pool     *pgxpool.Pool
+	teams    *competition.TeamSignup
+	keycloak keycloak
+	id       uuid.UUID
+}
+
+// keycloak is what Keycloak knows of the people whose rights are more than none.
+type keycloak map[string]authz.Principal
+
+func (k keycloak) knows(p authz.Principal) authz.Principal {
+	k[p.ID] = p
+	return p
+}
+
+func (k keycloak) PrincipalFor(_ context.Context, id uuid.UUID) (authz.Principal, error) {
+	if p, ok := k[id.String()]; ok {
+		return p, nil
+	}
+	return authz.Principal{ID: id.String()}, nil
 }
 
 func newSignup(t *testing.T) signup {
 	t.Helper()
 	f, pool := postgresFixture(t)
-	s := signup{fixture: f, pool: pool, teams: competition.NewTeamSignup(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.NewPostgresTeamSignup(pool))}
+	s := signup{fixture: f, pool: pool, keycloak: keycloak{}}
+	s.teams = competition.NewTeamSignup(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), s.keycloak, competition.NewPostgresTeamSignup(pool))
 	s.id = f.createMode(t, competition.CreateInput{EntrantMode: competition.ModeTeam, TeamMin: 2, TeamMax: 3}).ID
 	if _, err := f.svc.Open(t.Context(), agcLeader, s.id); err != nil {
 		t.Fatal(err)
@@ -427,7 +445,8 @@ func TestPostgresTheCaptainsAccountGoes(t *testing.T) {
 }
 
 // A competitor's own changes of their team run nothing; an organizer who opens
-// or joins one does it as an organizer.
+// or joins one does it as an organizer, with a token that does not say they are
+// one too.
 func TestPostgresAwardsOfTeamsCompetitorsMade(t *testing.T) {
 	s := newSignup(t)
 	ctx := t.Context()
@@ -444,7 +463,7 @@ func TestPostgresAwardsOfTeamsCompetitorsMade(t *testing.T) {
 	ken := s.someone(t, "Ken")
 	mixed := s.opened(t, ken, "Karma").Team.ID
 	s.owned(t, agcLeader)
-	s.joined(t, agcLeader, s.code(t, ken))
+	s.joined(t, bare(s.keycloak.knows(agcLeader)), s.code(t, ken))
 	// An organizer who is in none of them.
 	scorer := authz.Principal{ID: agcMember.ID, Groups: agcLeader.Groups}
 	for _, id := range ids(kediler, yk, mixed) {
