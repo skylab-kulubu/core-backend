@@ -219,6 +219,51 @@ func TestErrorsAreSummedByMinAndMax(t *testing.T) {
 	}
 }
 
+// So does a Stage where the judges' points count as z-scores, about half of them
+// below 0: such a rule takes no such Stage, nor such a Stage the rule.
+func TestZScoresAreSummedByMinAndMax(t *testing.T) {
+	t.Parallel()
+	p := newPanel(t, "Ada")
+	judged := func(stage uuid.UUID, normalization string) error {
+		t.Helper()
+		_, err := p.svc.UpdateStage(t.Context(), agcLeader, p.id, stage, competition.StageInput{Strategy: new("rubric"), Config: json.RawMessage(`{"preset":"weighted","normalization":"` + normalization + `"}`), Reason: "Jüri"})
+		return err
+	}
+	sums := []string{scoring.NormalizeNone, scoring.NormalizeMax}
+	for _, stage := range []uuid.UUID{p.first, p.final} {
+		if err := judged(stage, "none"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, how := range sums {
+		if _, err := p.rule(t, weighted(how), 50, 50); err != nil {
+			t.Fatalf("%s of two judges' points: %v", how, err)
+		}
+	}
+	wantErr(t, "z-scores under the highest", judged(p.first, "zscore"), competition.ErrZScoresNeedMinMax)
+	_, err := p.svc.AddStage(t.Context(), agcLeader, p.id, competition.AddStageInput{Name: "Son", Strategy: "rubric", Config: []byte(`{"preset":"devpost","normalization":"zscore"}`)})
+	wantErr(t, "another Stage of z-scores", err, competition.ErrZScoresNeedMinMax)
+	if _, err := p.rule(t, weighted(scoring.NormalizeMinMax), 50, 50); err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range []uuid.UUID{p.first, p.final} {
+		if err := judged(stage, "zscore"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, how := range sums {
+		_, err := p.rule(t, weighted(how), 50, 50)
+		wantErr(t, how+" of z-scores", err, competition.ErrZScoresNeedMinMax)
+		wantErr(t, how+" of z-scores, as the code", err, competition.ErrNormalizationRequired)
+	}
+	if _, err := p.rule(t, places(3, 1)); err != nil {
+		t.Errorf("by the place: %v", err)
+	}
+	if _, err := p.rule(t, competition.Composite{Kind: scoring.LastStage}); err != nil {
+		t.Errorf("the last Stage: %v", err)
+	}
+}
+
 func TestServiceCompositeResult(t *testing.T) {
 	t.Parallel()
 	runCompositeResult(t, newFixture(t, memoryStore))

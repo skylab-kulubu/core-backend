@@ -276,6 +276,10 @@ func (st Stage) scoresErrors() bool {
 	return st.predicts() && err == nil && config.Metric.Numeric()
 }
 
+// scoresAroundZero reports whether the judges' points count as how far they are
+// from the judge's mean: about half of the Stage's scores are below 0.
+func (st Stage) scoresAroundZero() bool { return st.judged() && scoring.ByZScore(st.Config) }
+
 // closed reports whether how the Entrants stand in the Stage is not for one of
 // them who organizes it too, before the first result (seesJudged).
 func (st Stage) closed() bool { return st.judged() || st.predicts() }

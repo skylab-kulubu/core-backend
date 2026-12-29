@@ -3,6 +3,7 @@ package competition_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -12,15 +13,19 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
-// asked is what Keycloak answers about anybody, and how often it was asked.
+// asked is what Keycloak answers about anybody, and how often it was asked. It
+// never answers one who would wait for it for good.
 type asked struct {
 	now   authz.Principal
 	err   error
 	times int
 }
 
-func (a *asked) PrincipalFor(_ context.Context, id uuid.UUID) (authz.Principal, error) {
+func (a *asked) PrincipalFor(ctx context.Context, id uuid.UUID) (authz.Principal, error) {
 	a.times++
+	if until, ok := ctx.Deadline(); !ok || time.Until(until) > 2*time.Second {
+		return authz.Principal{}, fmt.Errorf("no limit to the wait: %v", until)
+	}
 	a.now.ID = id.String()
 	return a.now, a.err
 }

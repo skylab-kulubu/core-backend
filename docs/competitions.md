@@ -1028,8 +1028,8 @@ last Stage, by the `composite` rule of `PUT …/composite`:
 
 | `normalization` | A score's part of the weight |
 |---|---|
-| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy`, and the same `preset` of it and, where judges score, the same `normalization` (`normalization_required`): points of two kinds do not add up, and `icpc` gives 1 for a question. Not with a Stage scored by an error (`rmse`, `mae`) |
-| `max` | score / the Stage's highest, never below 0; 0 for everyone when the highest is not above 0. Not with a Stage scored by an error either (`normalization_required`): its best is 0 ([competition-predictions.md](competition-predictions.md#the-strategy)) |
+| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy`, and the same `preset` of it and, where judges score, the same `normalization` (`normalization_required`): points of two kinds do not add up, and `icpc` gives 1 for a question. Not with a Stage scored by an error (`rmse`, `mae`) or by the judges' `zscore`: whoever has no score gets 0, ahead of everyone below it |
+| `max` | score / the Stage's highest, never below 0; 0 for everyone when the highest is not above 0. Not with a Stage scored by an error either (`normalization_required`): its best is 0 ([competition-predictions.md](competition-predictions.md#the-strategy)); nor by `zscore`: everyone below the middle would get 0 ([competition-judging.md](competition-judging.md#scoring)) |
 | `minmax` | (score − lowest) / (highest − lowest); all of it when all are equal |
 
 - The highest, the lowest and the places are among everybody who was in the
@@ -1226,7 +1226,7 @@ adjustment the organizer means to write; core stores only its digest.
 |---|---|---|
 | `penalty` | above zero | taken off the score |
 | `bonus` | above zero | added to the score |
-| `hint` | above zero | taken off the score: what a hint the Entrant opened cost. Core writes it, nobody else ([competition-flags.md](competition-flags.md#hints)) |
+| `hint` | above zero | taken off the score: what a hint the Entrant opened cost; not while its task is archived. Core writes it, nobody else ([competition-flags.md](competition-flags.md#hints)) |
 | `tiebreak` | none | the Entrant ranks ahead of everyone it shares its rank with, until somebody else reaches the tie; the score does not change |
 
 - A penalty or bonus is not a score: an Entrant without a score stays

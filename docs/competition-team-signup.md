@@ -52,6 +52,7 @@ account, so an organizer puts a guest into a team. A service account is `403`.
   read from Keycloak what the person may do now. While it does not answer they
   are `503 directory_unavailable` with `Retry-After`, and nothing is written.
   `my-teams` is answered all the same, with `canLeave` false for that reason.
+  Nobody waits for Keycloak longer than 2 seconds.
 - **The name** follows the rules of an organizer's (`409 team_name_taken`).
 - **The size.** A team with `teamMax` members takes nobody
   (`409 team_full`); without a limit it is 100. A member whose account was
