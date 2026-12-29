@@ -158,8 +158,11 @@ back when it is on again.
   [Event notifications](#event-notifications)' push is. Their e-mail and inbox
   item have no switch here; a Team's work keeps its own on `email`.
 - `account:*` belongs to everyone with an account and is written without
-  Keycloak; `team:<groupId>:calisma` belongs to the Team's own people, on
-  either channel.
+  Keycloak: while it does not answer, the `PUT` is `200` with `"partial": true`,
+  and `account` is there beside `events` and `master.push`.
+  `team:<groupId>:calisma` belongs to the Team's own people, on either channel,
+  and needs the team tree: while Keycloak does not answer, the `PUT` is
+  `503 communication_preference_teams_unavailable` and writes nothing.
 - **On each send** the person's switch is read as an Event notification's is,
   and `push` is added to the channels only where it allows it. A read that fails
   is tried again. A security alert keeps its `["email", "inbox"]` and adds
@@ -195,7 +198,12 @@ Event notifications without a push
    the app passes over them or shows them.
 5. What a task's push says on a locked screen is settled: its title is free text.
 
-To take it back: `COMMUNICATION_PREFERENCE_PHONE=off`.
+To take it back: `COMMUNICATION_PREFERENCE_PHONE=off`. New notifications carry no
+`push` for these from then on. A push SkyNotify already has goes while it is less
+than a minute old; an older one is asked about first, and core answers `400` for
+`account:*` and `team:<groupId>:calisma`: it is not sent, and is over in SkyNotify
+by the time it expires (three days at most). One under `event:updates`, a certificate's say,
+still goes by the person's own switch. E-mail and the inbox are not touched.
 
 Migration `20261229100000_phone_notification_preferences` widens the category
 check and `20261229100100_phone_notification_preferences_validate` validates it. The

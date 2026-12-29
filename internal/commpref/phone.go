@@ -46,6 +46,9 @@ type AccountCells struct {
 // before the service is used.
 func (s *Service) SetPhone(on bool) { s.phone = on }
 
+// Phone reports whether they are on: what the mail side goes by too.
+func (s *Service) Phone() bool { return s.phone }
+
 // accountSwitch reports whether c on ch is an account notification's switch.
 func (s *Service) accountSwitch(ch Channel, c Category) bool {
 	return s.phone && ch == ChannelPush && c.Scope == ScopeAccount && c.GroupID == "" && slices.Contains(AccountKinds, c.Kind)

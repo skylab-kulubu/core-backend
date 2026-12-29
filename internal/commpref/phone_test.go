@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
 var phoneSwitches = []Category{Account(KindMembership), Account(KindSecurity), Team("g-weblab", KindTeamWork)}
@@ -199,5 +200,36 @@ func TestRecipientsPhonePushIsAllowedChannels(t *testing.T) {
 				t.Errorf("%+v, %s: %+v %v, allowed_channels %v", choices, c, d, err, allowed[guest])
 			}
 		}
+	}
+}
+
+// The account's switches need no Keycloak, as the Events': the choice is
+// written and answered on a partial screen. A Team's tasks need its tree.
+func TestAccountSwitchesNeedNoKeycloak(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	down := NewService(f.svc.Config(), f.store, failingDirectory{}, authz.DefaultPrivilegedRoots())
+	down.SetPhone(true)
+	if _, err := down.Update(ctx, f.person, []Change{push(phoneSwitches[0], false), push(phoneSwitches[2], false)}); !errors.Is(err, ErrTeamsUnavailable) {
+		t.Fatalf("with a Team's tasks: %v", err)
+	}
+	if rows, _ := f.store.List(ctx, f.person); len(rows) != 0 {
+		t.Fatalf("with a Team's tasks: wrote %+v", rows)
+	}
+	s, err := down.Update(ctx, f.person, []Change{push(phoneSwitches[0], false)})
+	if err != nil || !s.Partial || s.Account == nil || s.Account.Membership[ChannelPush].Enabled || !s.Account.Security[ChannelPush].Effective || len(s.Teams) != 0 {
+		t.Fatalf("Keycloak down: %+v %v", s, err)
+	}
+	if rows, _ := f.store.List(ctx, f.person); len(rows) != 1 {
+		t.Fatalf("Keycloak down: rows %+v", rows)
+	}
+	// The whole screen has the teams on it: it waits for Keycloak, as before.
+	if _, err := down.Mine(ctx, f.person); !errors.Is(err, ErrTeamsUnavailable) {
+		t.Fatalf("read: %v", err)
+	}
+	down.SetPhone(false)
+	if s, err := down.Update(ctx, f.person, []Change{push(Event(KindUpdates), false)}); err != nil || !s.Partial || s.Account != nil {
+		t.Fatalf("off: %+v %v", s, err)
 	}
 }

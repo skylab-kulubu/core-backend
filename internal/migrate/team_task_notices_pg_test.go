@@ -50,6 +50,9 @@ func TestTeamTaskNoticesMigration(t *testing.T) {
 			VALUES ($1, $2, 'team', 'g-1', $3, false, 'account_center')`, uuid.New(), channel, kind)
 		return err
 	}
+	// As the newest schema has them.
+	rerun(version, 0)
+	rerun(validate, 0)
 	// The schema these migrations left: a later one lets a Team's work on push.
 	exec(readDown(t, phonePreferencesVersion+"_phone_notification_preferences.down.sql"))
 	validated(2)

@@ -25,6 +25,7 @@ func TestPhoneNotificationPreferencesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	down := readDown(t, phonePreferencesVersion+"_phone_notification_preferences.down.sql")
+	downValidate := readDown(t, phonePreferencesValidateVersion+"_phone_notification_preferences_validate.down.sql")
 	exec := func(sql string) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, sql); err != nil {
@@ -54,6 +55,36 @@ func TestPhoneNotificationPreferencesMigration(t *testing.T) {
 	}
 	phone := []row{{"push", "account", nil, "membership"}, {"push", "account", nil, "security"}, {"push", "team", "g", "calisma"}}
 
+	validated := func(want bool) {
+		t.Helper()
+		var got bool
+		if err := pool.QueryRow(ctx, `SELECT convalidated FROM pg_constraint WHERE conrelid = 'communication_preferences'::regclass
+			AND conname = 'communication_preferences_category_check'`).Scan(&got); err != nil || got != want {
+			t.Fatalf("the check is validated %v, want %v: %v", got, want, err)
+		}
+	}
+	definition := func() string {
+		t.Helper()
+		var def string
+		if err := pool.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'communication_preferences'::regclass
+			AND conname = 'communication_preferences_category_check'`).Scan(&def); err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSuffix(def, " NOT VALID")
+	}
+
+	// Taken back one by one, newest first: the second leaves the wider check
+	// as the first added it, and only it runs again.
+	wide := definition()
+	validated(true)
+	exec(downValidate)
+	validated(false)
+	if got := definition(); got != wide {
+		t.Fatalf("the validating migration's down has another check:\n%s\n%s", got, wide)
+	}
+	apply(1)
+	validated(true)
+	exec(downValidate)
 	exec(down)
 	person := uuid.New()
 	for _, r := range earlier {
@@ -67,6 +98,7 @@ func TestPhoneNotificationPreferencesMigration(t *testing.T) {
 		}
 	}
 	apply(2)
+	validated(true)
 	for _, r := range phone {
 		if err := insert(person, r.channel, r.scope, r.group, r.kind); err != nil {
 			t.Fatalf("%+v: %v", r, err)
