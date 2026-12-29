@@ -76,6 +76,9 @@ func stageProblem(c fiber.Ctx, err error) (bool, error) {
 	if !ok {
 		return false, nil
 	}
+	if errors.Is(err, competition.ErrErrorsNeedMinMax) {
+		detail = "Hata ölçüsüyle (rmse, mae) puanlanan bir aşama var. Ağırlıklı toplamda en düşüğü 0, en yükseği 1 yapan eşitlemeyi (minmax) seçin."
+	}
 	fields := fiber.Map{"reason": string(reason)}
 	var setting *competition.SettingError
 	if errors.As(err, &setting) {
@@ -198,7 +201,7 @@ type stageBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
-//	@Failure		409		{object}	openapi.Problem	"Aşama ya da bir sorusu, gönderilen configVersion ya da basedOn okunduktan sonra değişmiş (stage_changed), tarihler başka bir aşamayla çakışıyor (stage_overlap) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Aşama ya da bir sorusu, gönderilen configVersion ya da basedOn okunduktan sonra değişmiş (stage_changed), tarihler başka bir aşamayla çakışıyor (stage_overlap), puanlanmış ya da bekleyen tahmini olan aşamanın puanlama yöntemi, ölçüsü ya da herkese açık puan oranı değişmez (predictions_exist) ya da yarışma iptal edilmiş (competition_status)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/stages/{stageId} [patch]
 func (h *CompetitionHandler) UpdateStage(c fiber.Ctx) error {

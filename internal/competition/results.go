@@ -221,6 +221,9 @@ const (
 	// WarningPartiallyJudged: Entrants whose score is of fewer judges than
 	// the Stage asks for, or of one who did not score every criterion.
 	WarningPartiallyJudged = "partially_judged"
+	// WarningPredictionsWaiting: Entrants with a file of predictions that is
+	// not scored yet. A publication now leaves it out.
+	WarningPredictionsWaiting = "predictions_waiting"
 	// WarningLastStageEmpty: nobody advanced to the last of several Stages, so
 	// a publication is refused (ErrLastStageEmpty). It names no Entrant.
 	WarningLastStageEmpty = "last_stage_empty"
@@ -228,7 +231,7 @@ const (
 
 // ResultWarning is what the organizer should see before publishing.
 type ResultWarning struct {
-	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,team_too_small,team_too_large,ranks_without_award,awards_without_entrant,recipients_not_in_result,organizer_awards,missing_stage_scores,partially_judged,last_stage_empty" example:"shared_ranks"`
+	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,team_too_small,team_too_large,ranks_without_award,awards_without_entrant,recipients_not_in_result,organizer_awards,missing_stage_scores,partially_judged,predictions_waiting,last_stage_empty" example:"shared_ranks"`
 	EntrantIDs []uuid.UUID `json:"entrantIds"`
 	// AwardIDs are the Awards of awards_without_entrant; absent in the
 	// others.
@@ -291,8 +294,9 @@ type draft struct {
 	// basedOn is the digest of everything the result comes from: the Stage,
 	// the others with who advanced and the Composite where there are several,
 	// the Entrants, their status and who is in a team, every score and
-	// adjustment (a tiebreak included) and whether it is live, the Awards, and
-	// the version it would follow. So it changes with any of them, and with a
+	// adjustment (a tiebreak included) and whether it is live, the predictions
+	// and which of them were chosen, the Awards, and the version it would
+	// follow. So it changes with any of them, and with a
 	// publication.
 	basedOn string
 	// standingsHash is the digest of the places, scores and Awards, of who is
@@ -308,7 +312,9 @@ type draft struct {
 	// composite.
 	missing []uuid.UUID
 	// partial are the rows partially judged.
-	partial  []uuid.UUID
+	partial []uuid.UUID
+	// waiting are the Entrants with a file of predictions not scored yet.
+	waiting  []uuid.UUID
 	awarding awarding
 }
 
@@ -369,6 +375,12 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		d.rows = append(d.rows, row)
 		if perRank[row.Rank] > 1 {
 			d.shared = append(d.shared, e.ID)
+		}
+	}
+	for _, sent := range l.predictions {
+		if sent.State == PredictionQueued && !slices.Contains(d.waiting, sent.EntrantID) &&
+			slices.ContainsFunc(c.Stages, func(st Stage) bool { return st.ID == sent.stageID }) {
+			d.waiting = append(d.waiting, sent.EntrantID)
 		}
 	}
 	d.awarding = give(l.awards, d.rows)
@@ -433,6 +445,9 @@ func (l stageLedger) digest(c Competition) string {
 	}
 	for _, given := range sortedByID(l.judged, func(j JudgedScore) uuid.UUID { return j.ID }) {
 		fmt.Fprintf(h, "judged %s %t\n", given.ID, given.RevokedAt == nil)
+	}
+	for _, sent := range sortedByID(l.predictions, func(p Prediction) uuid.UUID { return p.ID }) {
+		fmt.Fprintf(h, "prediction %s %s %t\n", sent.ID, sent.State, sent.Final)
 	}
 	for _, a := range l.awards {
 		from, to := 0, 0
@@ -523,7 +538,8 @@ func nextVersion(latest *LatestResult) int {
 	return latest.Version + 1
 }
 
-// ledger reads what the Competition's standings are computed from.
+// ledger reads what the Competition's standings are computed from, for its
+// organizers.
 func (s *service) ledger(ctx context.Context, competitionID uuid.UUID) (l stageLedger, err error) {
 	if l.entrants, err = s.store.Entrants(ctx, competitionID); err != nil {
 		return stageLedger{}, err
@@ -540,7 +556,10 @@ func (s *service) ledger(ctx context.Context, competitionID uuid.UUID) (l stageL
 	if l.judged, err = s.store.JudgedScores(ctx, competitionID); err != nil {
 		return stageLedger{}, err
 	}
-	return l, nil
+	if l.predictions, err = s.store.Predictions(ctx, competitionID); err != nil {
+		return stageLedger{}, err
+	}
+	return l.organizers(), nil
 }
 
 // unpublishedChanges reports whether c's places, scores, Awards or names are other
@@ -603,6 +622,9 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 	}
 	if len(d.partial) > 0 {
 		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningPartiallyJudged, EntrantIDs: d.partial})
+	}
+	if len(d.waiting) > 0 {
+		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningPredictionsWaiting, EntrantIDs: d.waiting})
 	}
 	small, large := teamsOutOfSize(c, d.rows)
 	if len(small) > 0 {

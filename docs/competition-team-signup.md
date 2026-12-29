@@ -39,8 +39,9 @@ account, so an organizer puts a guest into a team. A service account is `403`.
   taken off whose scores still count (`409 judge_assigned`).
 - **An organizer who competes stays.** Whoever may change the Competition, its
   staff included, does not leave their team (`403 own_entrant`): out of it they
-  would read what the others hand in, which one who competes does not
-  ([competition-submissions.md](competition-submissions.md)). It is asked when
+  would read what the others hand in and their private scores, which one who
+  competes does not ([competition-submissions.md](competition-submissions.md),
+  [competition-predictions.md](competition-predictions.md)). It is asked when
   they leave, so also of one who became an organizer after they came in. Another
   organizer takes them out.
 - **The name** follows the rules of an organizer's (`409 team_name_taken`).
@@ -50,8 +51,9 @@ account, so an organizer puts a guest into a team. A service account is `403`.
   below it is a warning in the result preview. An organizer still goes past
   both.
 - **No code opens a score.** Nobody joins a team that has a score of any kind,
-  a judge's and a penalty included, and not taken back (`409 team_scored`): an
-  organizer puts them in.
+  a judge's, a prediction's and a penalty included, and not taken back
+  (`409 team_scored`): an organizer puts them in. A prediction that waits to be
+  scored counts, one that failed does not.
 - **At most five** teams opened by one person in a Competition, the ones they
   left included (`409 team_limit`): a team is never deleted.
 - **The last one out** withdraws the team. It keeps its name, and nobody comes

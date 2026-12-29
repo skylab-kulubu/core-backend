@@ -111,6 +111,7 @@ func writeErr(err error) error {
 		case pg.ConstraintName == "competition_series_slug_key":
 			return ErrSeriesSlugTaken
 		case pg.ConstraintName == "competition_submission_files_media_id_fkey", pg.ConstraintName == "media_attachment_purpose_fits",
+			strings.HasPrefix(pg.ConstraintName, "competition_metric_keys_media_"), strings.HasPrefix(pg.ConstraintName, "competition_predictions_media_"),
 			pg.Code == "23503" && strings.HasPrefix(pg.Message, "media ") && strings.HasSuffix(pg.Message, " is not current"):
 			return ErrFileInvalid
 		case pg.Code == "23505":

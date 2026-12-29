@@ -651,6 +651,9 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 	if err := eraseCompetitionJudging(ctx, tx, id, tickets, emptied); err != nil {
 		return err
 	}
+	if err := eraseCompetitionPredictions(ctx, tx, id); err != nil {
+		return err
+	}
 	if err := clearGuestData(ctx, tx, addresses, at); err != nil {
 		return err
 	}

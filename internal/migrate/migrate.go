@@ -3899,6 +3899,47 @@ $guard$)
 			SELECT 1 FROM pg_constraint
 			WHERE conrelid = to_regclass('public.competition_audit_events') AND convalidated
 			  AND conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''entrant''%')`,
+	// Files of predictions and the answer keys (docs/competition-predictions.md):
+	// both tables, a file's one row, and both Media roles.
+	20261228210000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_metric_keys') IS NOT NULL
+		  AND to_regclass('public.competition_predictions') IS NOT NULL
+		  AND to_regclass('public.competition_predictions_entrant_idx') IS NOT NULL
+		  AND to_regclass('public.competition_predictions_submitter_idx') IS NOT NULL
+		  AND to_regclass('public.competition_predictions_queue_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_predictions_media_key') AND indisunique AND indisvalid)
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.competition_predictions') AND NOT tgisinternal
+			  AND tgname = 'competition_predictions_require_active_submitter')
+		  AND (
+			SELECT count(*) FROM (VALUES
+				('competition_metric_keys', 'competition_answer_key'),
+				('competition_predictions', 'competition_prediction')
+			) owner(table_name, role)
+			CROSS JOIN (VALUES ('_attachments_insert', 4), ('_attachments_update', 16), ('_attachments_delete', 8)) expected(suffix, trigger_type)
+			JOIN pg_trigger actual
+			  ON actual.tgrelid = to_regclass('public.' || owner.table_name)
+			 AND actual.tgname = owner.table_name || expected.suffix
+			 AND actual.tgtype = expected.trigger_type
+			 AND actual.tgenabled = 'O'
+			 AND NOT actual.tgisinternal
+			 AND actual.tgfoid = to_regprocedure('public.sync_core_media_attachments()')
+			 AND strpos(encode(actual.tgargs, 'escape'), owner.role) > 0
+		  ) = 6
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_role_purposes'
+			  AND prosrc LIKE '%(''core'', ''competition_answer_key'', ''competition_answer_key'')%'
+			  AND prosrc LIKE '%(''core'', ''competition_prediction'', ''competition_prediction'')%')
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_roles_without_legacy'
+			  AND prosrc LIKE '%(''core'', ''competition_answer_key'')%'
+			  AND prosrc LIKE '%(''core'', ''competition_prediction'')%')`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

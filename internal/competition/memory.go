@@ -984,3 +984,8 @@ func (s *MemoryStore) Adjustments(_ context.Context, competitionID uuid.UUID) ([
 func (s *MemoryStore) JudgedScores(context.Context, uuid.UUID) ([]JudgedScore, error) {
 	return nil, nil
 }
+
+// Predictions are none, as JudgedScores.
+func (s *MemoryStore) Predictions(context.Context, uuid.UUID) ([]Prediction, error) {
+	return nil, nil
+}

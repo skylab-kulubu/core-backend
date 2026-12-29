@@ -1,7 +1,9 @@
 package retention
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -254,6 +256,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 		"competition_judge_comments":         {365 * day, ActionScrub, "competition_judge_scores", "", 1},
 		"competition_judge_people":           {90 * day, ActionScrub, "competition_judges", "competition_judge_scores", 1},
 		"competition_judge_record":           {90 * day, ActionScrub, "competition_audit_events", "", 1},
+		"competition_prediction_files":       {90 * day, ActionScrub, "competition_predictions", "", 1},
 		"news_mail_outbox_age":               {3 * 365 * day, ActionDelete, "news_mail_outbox", "", 1},
 		"news_trash":                         {30 * day, ActionDelete, "news", "", 1},
 		"news_unpublished_versions":          {365 * day, ActionDelete, "news_versions", "", 1},
@@ -273,8 +276,24 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 			t.Fatalf("%s: %s %s %s %s v%d", rule.Name, rule.Period, rule.Action, rule.Table, rule.RelatedTable, rule.Version)
 		}
 	}
-	if sweeps != len(want) || RuleSetVersion != 40 {
-		t.Fatalf("%d sweep rules, set v%d", sweeps, RuleSetVersion)
+	if sweeps != len(want) {
+		t.Fatalf("%d sweep rules", sweeps)
+	}
+}
+
+// ruleSet is RuleSetVersion and the digest of its rules, on one line so that two
+// branches that each add a rule meet here: the version of the second is one more.
+const ruleSet = "v41 8ba8a74055518fd4"
+
+// A run records the version alone, so a version is one set of rules.
+func TestTheRuleSetVersionSaysTheRules(t *testing.T) {
+	t.Parallel()
+	digest := sha256.New()
+	for _, rule := range Rules(Config{Mode: ModeApply, Period: 90 * day, MediaRecoveryWindow: 30 * day}, Schema{}) {
+		fmt.Fprintf(digest, "%s v%d %s %s %s %s %s\n", rule.Name, rule.Version, rule.Kind, rule.Action, rule.Table, rule.RelatedTable, rule.Period)
+	}
+	if got := fmt.Sprintf("v%d %x", RuleSetVersion, digest.Sum(nil)[:8]); got != ruleSet {
+		t.Fatalf("the rules changed: raise RuleSetVersion above the one on main, then write it here with the digest: %q, was %q", got, ruleSet)
 	}
 }
 
@@ -433,7 +452,7 @@ func TestConsentRulesFollowTheConsentLifecycle(t *testing.T) {
 		t.Fatalf("%d consent rules", found)
 	}
 	names := RuleNames(config)
-	if len(names) != 61 || names[52] != "competition_judge_comments" || names[53] != "competition_judge_people" || names[54] != "competition_judge_record" || names[50] != "competition_submission_files" || names[51] != "competition_submission_content" || names[49] != "club_membership_cancelled_people" || names[43] != "competition_staff" || names[44] != "news_trash" || names[45] != "news_unpublished_versions" || names[46] != "news_without_versions" || names[47] != "news_events_age" || names[48] != "news_surface_pins_ended" || names[29] != "team_poll_votes" || names[33] != "problem_reports_age" || names[34] != "event_messages_age" || names[23] != "team_action_item_requests_age" || names[24] != "team_task_files" || names[28] != "team_task_named_people" || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" || names[35] != "team_invitations_age" || names[36] != "team_invitation_address_counts_age" || names[30] != "team_resource_files" || names[31] != "team_module_progress_people" || names[37] != "access_review_items_age" || names[38] != "access_requests_age" || names[39] != "news_mail_outbox_age" || names[40] != "competition_result_names" || names[42] != "team_notices_archived" || names[32] != "team_status_updates_age" || names[41] != "competition_result_member_names" {
+	if len(names) != 62 || names[55] != "competition_prediction_files" || names[52] != "competition_judge_comments" || names[53] != "competition_judge_people" || names[54] != "competition_judge_record" || names[50] != "competition_submission_files" || names[51] != "competition_submission_content" || names[49] != "club_membership_cancelled_people" || names[43] != "competition_staff" || names[44] != "news_trash" || names[45] != "news_unpublished_versions" || names[46] != "news_without_versions" || names[47] != "news_events_age" || names[48] != "news_surface_pins_ended" || names[29] != "team_poll_votes" || names[33] != "problem_reports_age" || names[34] != "event_messages_age" || names[23] != "team_action_item_requests_age" || names[24] != "team_task_files" || names[28] != "team_task_named_people" || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" || names[35] != "team_invitations_age" || names[36] != "team_invitation_address_counts_age" || names[30] != "team_resource_files" || names[31] != "team_module_progress_people" || names[37] != "access_review_items_age" || names[38] != "access_requests_age" || names[39] != "news_mail_outbox_age" || names[40] != "competition_result_names" || names[42] != "team_notices_archived" || names[32] != "team_status_updates_age" || names[41] != "competition_result_member_names" {
 		t.Fatalf("names %v", names)
 	}
 }

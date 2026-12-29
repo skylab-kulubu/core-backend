@@ -138,12 +138,14 @@ func readTeamMates(ctx context.Context, q querier, person uuid.UUID, list []MyTe
 	return err
 }
 
-// scoredSQL is whether the Entrant e has a score, of any kind. Every table that
+// scoredSQL is whether the Entrant e has a score, of any kind, or a prediction
+// that waits for one. Every table that
 // gives an Entrant one is here (TestPostgresEveryScoreOfAnEntrantIsKnown).
 const scoredSQL = `(EXISTS (SELECT 1 FROM competition_submissions l WHERE l.entrant_id = e.id AND l.revoked_at IS NULL)
 	OR EXISTS (SELECT 1 FROM competition_adjustments a WHERE a.entrant_id = e.id AND a.revoked_at IS NULL)
 	OR EXISTS (SELECT 1 FROM competition_judge_scores s JOIN competition_submission_versions v ON v.id = s.version_id
-		WHERE v.entrant_id = e.id AND s.revoked_at IS NULL))`
+		WHERE v.entrant_id = e.id AND s.revoked_at IS NULL)
+	OR EXISTS (SELECT 1 FROM competition_predictions p WHERE p.entrant_id = e.id AND p.state <> 'failed'))`
 
 // change runs do on by's place in the Competition, whose row it holds alone, and
 // answers the place it leaves.

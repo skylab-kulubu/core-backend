@@ -135,6 +135,8 @@ services:
       COMPETITION_SUBMISSIONS: ${COMPETITION_SUBMISSIONS:-off}
       # Judges who score it (docs/competition-judging.md).
       COMPETITION_JUDGING: ${COMPETITION_JUDGING:-off}
+      # Files of predictions core scores (docs/competition-predictions.md).
+      COMPETITION_METRIC: ${COMPETITION_METRIC:-off}
       # Teams that competitors make themselves (docs/competition-team-signup.md).
       COMPETITION_TEAM_SIGNUP: ${COMPETITION_TEAM_SIGNUP:-off}
       # Problem reports and their screenshots (docs/problem-reports.md).

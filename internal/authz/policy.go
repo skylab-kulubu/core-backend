@@ -223,7 +223,11 @@ type Policy struct {
 	// a Stage (COMPETITION_SUBMISSIONS, docs/competition-submissions.md).
 	// Off, nobody uploads for it (MediaUploaderCompetitionSubmitter).
 	CompetitionSubmissions bool
-	EventPermissions       map[string]map[Action][]Level
+	// CompetitionMetric is whether files of predictions are scored
+	// (COMPETITION_METRIC, docs/competition-predictions.md). Off, nobody
+	// uploads for it (MediaUploaderCompetitionMetric).
+	CompetitionMetric bool
+	EventPermissions  map[string]map[Action][]Level
 }
 
 // DefaultLeaderSubgroups are the names of a Team's Leader groups (S3):
@@ -311,6 +315,11 @@ const (
 	// that the uploader may hand it in there, is checked when the submission
 	// links it.
 	MediaUploaderCompetitionSubmitter MediaUploader = "competition_submitter"
+	// MediaUploaderCompetitionMetric is any signed-in person, no service
+	// account, while files of predictions are scored (Policy.CompetitionMetric):
+	// such a file, or the answer key. Whether the uploader may send the one or
+	// set the other is checked when core links it.
+	MediaUploaderCompetitionMetric MediaUploader = "competition_metric"
 	// MediaUploaderProblemReporter is the person submitting a problem report.
 	MediaUploaderProblemReporter MediaUploader = "problem_reporter"
 	// MediaUploaderNewsAuthor is a person (no service account) who writes
