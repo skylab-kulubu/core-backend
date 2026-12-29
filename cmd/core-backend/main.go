@@ -945,6 +945,10 @@ func main() {
 		obslog.Fatal(err)
 	}
 	communicationPreferences.SetTrackingMode(trackingMode)
+	if err := setPhonePreferences(os.Getenv, communicationPreferences); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("phone notification preferences: %s (%s)", onOffWord(communicationPreferences.Phone()), commpref.PhoneEnv)
 	log.Print(commpref.TrackingStartupLine(trackingMode))
 	// App preferences (ADR 0081, docs/app-preferences.md). Without a client
 	// map their routes are not served; the erasure step still deletes a
@@ -1137,7 +1141,7 @@ func main() {
 	var sky *mail.SkyNotify
 	if base != "" && realm != "" && os.Getenv("KEYCLOAK_CLIENT_ID") != "" && os.Getenv("KEYCLOAK_CLIENT_SECRET") != "" {
 		sky = newSkyNotify(base, realm, os.Getenv("KEYCLOAK_CLIENT_ID"), os.Getenv("KEYCLOAK_CLIENT_SECRET"), os.Getenv("SKYNOTIFY_URL"), skyNotifyTimeout)
-		sky.EventChannels = communicationPreferences.NotificationChannels
+		followPreferences(sky, communicationPreferences)
 		sky.TemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_WELCOME_TEMPLATE_KEY", mail.DefaultWelcomeTemplateKey)
 		sky.CertificateTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_CERTIFICATE_TEMPLATE_KEY", mail.DefaultCertificateTemplateKey)
 		sky.AwardCertificateTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_AWARD_CERTIFICATE_TEMPLATE_KEY", mail.DefaultAwardCertificateTemplateKey)

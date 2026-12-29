@@ -3864,6 +3864,16 @@ $guard$)
 		  AND EXISTS (
 			SELECT 1 FROM pg_index
 			WHERE indexrelid = to_regclass('public.certificate_mail_resends_request_key') AND indisunique AND indisvalid)`,
+	// The phone's switches beyond the Events (docs/communication-preferences.md
+	// "Phone notifications"), and their check validated.
+	20261229100000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.communication_preferences') AND conname = 'communication_preferences_category_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''account''%'`,
+	20261229100100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.communication_preferences') AND conname = 'communication_preferences_category_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''account''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

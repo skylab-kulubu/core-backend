@@ -443,8 +443,11 @@ process, past it `429 recipients_resolve_rate_limited` with `Retry-After`.
   `event:updates`, `event:reminders` or `event:messages`): whether a push that
   waited in SkyNotify's queue may still go. The person's own switches decide,
   as they do in `allowed_channels`
-  ([Event notifications](communication-preferences.md#event-notifications)); no
-  unsubscribe link, no team tree. The rest of the answer is the same.
+  ([Event notifications](communication-preferences.md#event-notifications)).
+  Where [phone notifications](communication-preferences.md#phone-notifications)
+  are on, `push` also takes `account:membership`, `account:security` and
+  `team:<groupId>:calisma`; elsewhere they are `400`. A push has no
+  unsubscribe link and reads no team tree. The rest of the answer is the same.
 - `category` for `email`: `club:duyuru`, `club:haber`, `team:<groupId>:duyuru` or
   `team:<groupId>:haber`. `all` and `tracking` are no category here. A
   Group `teammail.TeamOf` calls no team's own (an area, a leader subgroup,

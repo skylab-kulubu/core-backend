@@ -224,6 +224,10 @@ func (s *SkyNotify) notify(ctx context.Context, kind, idempotencyKey string, n N
 		return ErrTemplateUnconfigured
 	}
 	preference := eventPreferenceKind(kind, n.Type)
+	ofEvent := preference != ""
+	if !ofEvent && s.PhonePreferences {
+		preference = phonePreference(kind, n)
+	}
 	if preference != "" {
 		if s.EventChannels == nil {
 			return &SendError{}
@@ -241,6 +245,9 @@ func (s *SkyNotify) notify(ctx context.Context, kind, idempotencyKey string, n N
 			channels := allowed[sub]
 			if channels == nil {
 				return &SendError{}
+			}
+			if set := n.Recipients[i].AllowedChannels; set != nil && !ofEvent {
+				channels = withPush(*set, channels)
 			}
 			n.Recipients[i].AllowedChannels = &channels
 		}
