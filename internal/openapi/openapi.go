@@ -74,7 +74,7 @@ package openapi
 //	@tag.description	Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.
 
 //	@tag.name			SkyPass
-//	@tag.description	Kişinin dijital SKY LAB kartı: QR, öğrenci kartı bağlama, Google Wallet ve kapının doğruladığı anahtarlar.
+//	@tag.description	Kişinin dijital SKY LAB kartı: QR, öğrenci kartı bağlama, Google ve Apple Wallet ve kapının doğruladığı anahtarlar.
 
 //	@tag.name			Oturumlar
 //	@tag.description	Etkinlik günlerinin oturumları, oturumda yoklama ve kapı QR'ı.

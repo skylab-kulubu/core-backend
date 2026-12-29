@@ -48,9 +48,11 @@ type GoogleWalletAPI interface {
 	UpdateGenericObject(ctx context.Context, object googlewallet.GenericObject) error
 }
 
-// WalletStatus tells an app whether to offer "Add to Google Wallet".
+// WalletStatus tells an app whether to offer "Add to Google Wallet" and "Add
+// to Apple Wallet".
 type WalletStatus struct {
 	Google GoogleWalletStatus `json:"google"`
+	Apple  AppleWalletStatus  `json:"apple"`
 }
 
 type GoogleWalletStatus struct {
@@ -145,17 +147,21 @@ func (w *Wallet) Enabled() bool {
 	return w != nil && w.config.Enabled && w.api != nil && w.store != nil && len(w.config.TOTPKey) == 32
 }
 
-func (w *Wallet) status(ctx context.Context, userID uuid.UUID) (WalletStatus, error) {
-	out := WalletStatus{Google: GoogleWalletStatus{Available: w.Enabled()}}
+func (w *Wallet) status(ctx context.Context, userID uuid.UUID) (GoogleWalletStatus, error) {
 	if !w.Enabled() {
-		return out, nil
+		return GoogleWalletStatus{}, nil
 	}
 	_, issued, err := w.store.ActivePass(ctx, userID)
-	if err != nil {
-		return WalletStatus{}, err
+	return GoogleWalletStatus{Available: true, Issued: issued}, err
+}
+
+// walletName is the name on a person's pass.
+func walletName(u user.User) string {
+	name := strings.Join(strings.Fields(u.FirstName+" "+u.LastName), " ")
+	if name == "" {
+		return "SKY LAB"
 	}
-	out.Google.Issued = issued
-	return out, nil
+	return name
 }
 
 // googleLink writes the person's pass to Google with their current name and
@@ -302,10 +308,6 @@ func (w *Wallet) objectID(passID string) string {
 // passObject is the pass's face: name and skyNumber, no photo (ADR-0024),
 // and the rotating barcode.
 func (w *Wallet) passObject(pass WalletPass, u user.User) googlewallet.GenericObject {
-	name := strings.TrimSpace(strings.Join(strings.Fields(u.FirstName+" "+u.LastName), " "))
-	if name == "" {
-		name = "SKY LAB"
-	}
 	skyNumber := strings.TrimSpace(u.SkyNumber)
 	caption := skyNumber
 	if caption == "" {
@@ -319,7 +321,7 @@ func (w *Wallet) passObject(pass WalletPass, u user.User) googlewallet.GenericOb
 		State:       googlewallet.StateActive,
 		CardTitle:   googlewallet.Localized("tr", "SKY LAB"),
 		Subheader:   googlewallet.Localized("tr", "SkyPass"),
-		Header:      googlewallet.Localized("tr", name),
+		Header:      googlewallet.Localized("tr", walletName(u)),
 		RotatingBarcode: &googlewallet.RotatingBarcode{
 			Type:          googlewallet.BarcodeQRCode,
 			ValuePattern:  WalletCodePrefix + pass.PassID + ":{totp_value_0}",

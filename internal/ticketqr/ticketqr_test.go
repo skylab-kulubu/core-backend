@@ -53,6 +53,32 @@ func TestDeriveKey(t *testing.T) {
 	}
 }
 
+// A code already on a phone or in a mail keeps opening the door: the derived
+// key and the signed bytes of one fixed SkyPass key never change.
+func TestDerivedKeyAndTokenStayTheSame(t *testing.T) {
+	t.Parallel()
+	d := big.NewInt(424242)
+	x, y := elliptic.P256().ScalarBaseMult(d.FillBytes(make([]byte, 32)))
+	pass := &ecdsa.PrivateKey{PublicKey: ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}, D: d}
+	key := ticketqr.DeriveKey(pass)
+	if got := key.D.Text(16); got != "eadd1ebc4cef512df6dafa8a7030d0ec7ad669ed3c72ec454b3b995332b0311e" {
+		t.Fatalf("derived key %s", got)
+	}
+	token, err := ticketqr.NewSigner(key, ticketqr.Config{}).Mint(ticketqr.Claims{
+		Ticket: uuid.MustParse("0190a7c4-6f1e-7b3a-9c2d-5e8f1a2b3c4d"), Event: uuid.MustParse("0190a7c4-6f1e-7b3a-9c2d-000000000001"),
+		Version: 1, ExpiresAt: time.Unix(1800000000, 0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "eyJhbGciOiJFUzI1NiIsImtpZCI6InRrLWUxIiwidHlwIjoiSldUIn0." +
+		"eyJzdWIiOiIwMTkwYTdjNC02ZjFlLTdiM2EtOWMyZC01ZThmMWEyYjNjNGQiLCJldnQiOiIwMTkwYTdjNC02ZjFlLTdiM2EtOWMyZC0wMDAwMDAwMDAwMDEiLCJxdiI6MSwiZXhwIjoxODAwMDAwMDAwfQ." +
+		"lMasPks2amlxJyvd5ropbjAYpqC9es-r4ahMcXjuRObDB1148l1t-bcjoKbYwITrd5n5jlci3WVnm28E0ImNzw"
+	if token != want {
+		t.Fatalf("token %s", token)
+	}
+}
+
 // The same claims give the same token (RFC 6979): mail, PDF, page and app
 // show one code. Another QR version or expiry gives another.
 func TestMintIsDeterministic(t *testing.T) {

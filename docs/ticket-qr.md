@@ -44,7 +44,7 @@ The body is `{"token": "<what the QR says>"}`, as before.
 old name and stays: the sky-app in the stores calls it.
 
 Core reads the token's header: a `kid` with the `tk-` prefix is a Ticket QR; anything else
-goes where it went before (a SkyPass QR, a Google Wallet code `SPW1:…`, or
+goes where it went before (a SkyPass QR, a Wallet code, Google's `SPW1:…` or Apple's `aw-…`, or
 `{"uid"}` for a Student card).
 
 The order, as for SkyPass:
@@ -155,6 +155,8 @@ The Ticket QR key follows the SkyPass key: rotating `SKYPASS_EC_PRIVATE_KEY`
 every Ticket QR already mailed or printed stops verifying. The ticket page,
 the mail's QR image (fetched when the mail is opened) and the app sign with
 the new key at once; a PDF saved before does not.
+A pass in Apple Wallet follows the SkyPass key too: its holder adds it again
+([skypass-apple-wallet.md](skypass-apple-wallet.md#ending-a-pass)).
 
 A rotation gives the new key the **next kid** ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)): `tk-e1` is the
 first, the new one `tk-e2`, and so on, never back. Before rotating, copy the

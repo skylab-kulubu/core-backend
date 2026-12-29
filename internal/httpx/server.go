@@ -196,9 +196,9 @@ type Deps struct {
 	// outcome, and serves them on /v1/metrics. Nil counts into nothing.
 	GuestApplyMetrics *handlers.GuestApplyMetrics
 
-	// SkyPassWalletMetrics are SkyPass in Google Wallet's counters
-	// (docs/skypass-google-wallet.md), served on /v1/metrics. Nil leaves
-	// them out.
+	// SkyPassWalletMetrics are SkyPass in Google Wallet's and Apple Wallet's
+	// counters (docs/skypass-google-wallet.md, docs/skypass-apple-wallet.md),
+	// served on /v1/metrics. Nil leaves them out.
 	SkyPassWalletMetrics interface{ Prometheus() string }
 
 	// TicketPage answers the ticket page's public routes
@@ -876,12 +876,16 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/skypass/card", pass.LookupCard)
 		app.Post("/v1/skypass/qr", body16K, pass.Mint)
 		app.Post("/v1/skypass/verify", body16K, pass.Verify)
-		// SkyPass in Google Wallet (docs/skypass-google-wallet.md): off
-		// answers the status with available false and the rest 503.
+		// SkyPass in Google Wallet (docs/skypass-google-wallet.md) and
+		// Apple Wallet (docs/skypass-apple-wallet.md): off answers the
+		// status with available false and the rest 503.
 		app.Get("/v1/skypass/wallet", pass.WalletStatus)
 		walletLimit := handlers.SkyPassWalletLimit()
 		app.Post("/v1/skypass/wallet/google", body16K, walletLimit, pass.GoogleWalletLink)
 		app.Delete("/v1/skypass/wallet/google", body16K, walletLimit, pass.RevokeGoogleWallet)
+		appleWalletLimit := handlers.SkyPassWalletLimit()
+		app.Post("/v1/skypass/wallet/apple", body16K, appleWalletLimit, pass.AppleWalletPass)
+		app.Delete("/v1/skypass/wallet/apple", body16K, appleWalletLimit, pass.RevokeAppleWallet)
 	}
 
 	if deps.GithubActivity != nil {
