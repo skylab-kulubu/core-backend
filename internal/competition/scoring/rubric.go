@@ -150,6 +150,13 @@ func readRubric(config json.RawMessage) (rubricConfig, error) {
 	return c, err
 }
 
+// ByZScore reports whether a setting Validate accepted reads the judges' points
+// by NormalizeZScore.
+func ByZScore(config json.RawMessage) bool {
+	c, err := readRubric(config)
+	return err == nil && c.normalization == NormalizeZScore
+}
+
 func (Rubric) Validate(config json.RawMessage) error {
 	_, err := readRubric(config)
 	return err

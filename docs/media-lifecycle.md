@@ -334,6 +334,8 @@ The initial entries:
 | `team_submission` | team_workspace (a person, no service account, while `TEAM_WORKSPACE` is pilot or on) | PDF, JPEG, PNG, DOCX, ZIP (a ZIP that is no DOCX; a notebook goes inside one), scanned | 50 MiB | private | single-step | core (a team task submission's files; [team-workspace.md](team-workspace.md#tasks)) |
 | `team_resource` | team_workspace | PDF, JPEG, PNG, DOCX, PPTX, ZIP (any other package), scanned | 50 MiB | private | single-step | core (a file of a Team's resource library; [team-workspace.md](team-workspace.md#resources)) |
 | `competition_submission` | competition_submitter (a person, no service account, while `COMPETITION_SUBMISSIONS` is on) | PDF, JPEG, PNG, DOCX, PPTX, ZIP (any other package), scanned; a Stage may take fewer types and smaller files | 50 MiB | private | single-step | core (a file handed in for a Competition's Stage; [competition-submissions.md](competition-submissions.md)) |
+| `competition_answer_key` | competition_metric (a person, no service account, while `COMPETITION_METRIC` is on) | CSV (UTF-8 text) | 10 MiB | private | single-step | core (the answer key of a Competition's Stage; nobody reads it back; [competition-predictions.md](competition-predictions.md)) |
+| `competition_prediction` | competition_metric | CSV (UTF-8 text); a Stage may take smaller files | 10 MiB | private | single-step | core (a file of predictions an Entrant sent; nobody reads it back) |
 | `problem_report_image` | problem_reporter (a person, no service account, while `PROBLEM_REPORT_IMAGES` is on) | PNG, JPEG, re-encoded, scanned | 10 MiB | private | single-step | core (a problem report's screenshots; [problem-reports.md](problem-reports.md#screenshots)) |
 | `news_image` | news_author (a person who writes News now, while `NEWS_WORKFLOW` is on) | JPEG, PNG, WebP, GIF | 10 MiB | public | single-step | core (a News version's cover, gallery, body images and share image; [news-workflow.md](news-workflow.md#media)) |
 | `news_file` | news_author | PDF | 50 MiB | public, scanned | direct | core (a News version's attachments) |
@@ -1413,6 +1415,8 @@ anonymization and maintenance SQL:
 | A team task submission's files (`team_task_submission_files.media_id`, migration `20261202120000`) | `team_task_submission` | `team_submission` |
 | A team resource's file (`team_resources.media_id`, migration `20261223150000`) | `team_resource` | `team_resource` |
 | What an Entrant handed in for a Stage (`competition_submission_files.media_id`, migration `20261226100000`) | `competition_submission` | `competition_submission` |
+| A Stage's answer key (`competition_metric_keys.media_id`, migration `20261228210000`) | `competition_answer_key` (the Stage's id) | `competition_answer_key` |
+| A file of predictions (`competition_predictions.media_id`, migration `20261228210000`) | `competition_prediction` | `competition_prediction` |
 | A problem report's screenshots (`problem_report_images`, migration `20261219170000`) | `problem_report` | `problem_report_image` |
 | A News version's Media (`news_version_media`, written from the version's own fields; migration `20261203183000`) | `news_version` | `news_cover`, `news_gallery`, `news_body`, `news_og` (`news_image`), `news_attachment` (`news_file`) |
 
@@ -3740,6 +3744,9 @@ rule is one function, `personalOnErasureSQL` in
   and purged, unless a submission still holds it. `anonymize_core` has let go
   of theirs by then, so that one they uploaded as an organizer for another
   Entrant ([competition-submissions.md](competition-submissions.md#account-erasure)).
+- **Prediction** (`competition_prediction`): the person's own and purged, as a
+  submission; `anonymize_core` has let go of it by then. An answer key is club
+  content.
 - **Legacy**: the person's own and purged
   while only personal uses hold it (nothing, or a Skyforms answer); any other
   use (another product's Media attachment, one of core's own links, the

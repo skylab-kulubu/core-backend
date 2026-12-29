@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"reflect"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -70,10 +71,12 @@ func configuredReportDependency(dep any) bool {
 }
 
 // hiddenPurpose is a catalogue purpose this core does not offer now: the
-// screenshot purpose while PROBLEM_REPORT_IMAGES is off reads as unknown,
-// exactly as before the purpose existed.
+// screenshot purpose while PROBLEM_REPORT_IMAGES is off, and the answer key's
+// and the predictions' while COMPETITION_METRIC is, read as unknown, exactly as
+// before the purpose existed.
 func (s *service) hiddenPurpose(name string) bool {
-	return name == PurposeProblemReportImage && (s == nil || !s.problemReportImages)
+	return name == PurposeProblemReportImage && (s == nil || !s.problemReportImages) ||
+		slices.Contains(csvPurposes, name) && (s == nil || !s.competitionMetric)
 }
 
 // ProblemReportImagesReadiness is nil when this core can take, scan and

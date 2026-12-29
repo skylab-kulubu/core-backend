@@ -109,6 +109,9 @@ func queryLedger(ctx context.Context, q querier, competitionID uuid.UUID) (l sta
 	if l.judged, err = queryJudgedScores(ctx, q, competitionID); err != nil {
 		return stageLedger{}, err
 	}
+	if l.predictions, err = queryPredictions(ctx, q, `p.competition_id = $1 ORDER BY p.submitted_at, p.id`, competitionID); err != nil {
+		return stageLedger{}, err
+	}
 	return l, nil
 }
 
@@ -123,7 +126,7 @@ func (s *PostgresStore) Publish(ctx context.Context, p Publication) (Result, err
 		if err != nil {
 			return err
 		}
-		d, err := l.draft(c)
+		d, err := l.organizers().draft(c)
 		if err != nil {
 			return err
 		}

@@ -254,10 +254,10 @@ type pastStatus struct {
 
 // keepsPast reports whether a change of how old is scored must keep old: a
 // Stage nobody has a row in has an empty table at every moment before. The
-// ledger does not have what judges gave.
+// ledger does not have what judges gave, nor the predictions.
 func keepsPast(old, changed Stage, ledger []Entry) bool {
 	return old.ConfigVersion != changed.ConfigVersion &&
-		(old.judged() || slices.ContainsFunc(ledger, func(row Entry) bool { return row.StageID == old.ID }))
+		(old.closed() || slices.ContainsFunc(ledger, func(row Entry) bool { return row.StageID == old.ID }))
 }
 
 // at is the Stage and the ledger as they were at t: what was written, revoked
@@ -280,7 +280,7 @@ func (p Past) at(stage Stage, l stageLedger, t time.Time) (Stage, stageLedger) {
 			status[old.entrant] = old.status
 		}
 	}
-	var out stageLedger
+	out := stageLedger{private: l.private}
 	for _, e := range l.entrants {
 		if e.CreatedAt.After(t) {
 			continue
@@ -314,6 +314,13 @@ func (p Past) at(stage Stage, l stageLedger, t time.Time) (Stage, stageLedger) {
 		if !given.RecordedAt.After(t) {
 			given.RevokedAt = live(given.RevokedAt)
 			out.judged = append(out.judged, given)
+		}
+	}
+	// One sent before t counts whenever it was scored. What the Entrants chose
+	// for the result is known as it is now.
+	for _, sent := range l.predictions {
+		if !sent.SubmittedAt.After(t) {
+			out.predictions = append(out.predictions, sent)
 		}
 	}
 	return stage, out
@@ -395,8 +402,9 @@ func standingRows(c Competition, until, now time.Time, ledger func() (stageLedge
 		stage, l = past.at(stage, l, until)
 	}
 	l = l.occurredBy(now)
-	// Nobody sees what the judges gave before the publication.
-	l.awards, l.judged = nil, nil
+	// Nobody sees what the judges gave, or the private scores, before the
+	// publication.
+	l.awards, l.judged, l.private = nil, nil, false
 	d, err := l.draft(Competition{ID: c.ID, Stages: []Stage{stage}})
 	return d.rows, err
 }
@@ -504,7 +512,7 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 	rows := l.table(stage, standings)
 	out := Leaderboard{
 		CompetitionID: c.ID, StageID: stage.ID, Strategy: stage.Strategy, AsOf: asOf,
-		Public: view, AheadOfPublic: stage.ID != shown.ID || view.behind(asOf) || l.keptBack(rows, now), Rows: rows,
+		Public: view, AheadOfPublic: stage.ID != shown.ID || stage.predicts() || view.behind(asOf) || l.keptBack(rows, now), Rows: rows,
 	}
 	if asOf != nil {
 		for i := range out.Rows {

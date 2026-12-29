@@ -216,8 +216,15 @@ may change, and with them who is ahead. A judge gave ada 2, bob 4 and cem 10; by
 
 A number is rounded to thousandths, a half up, as everywhere: a normalized
 point, and the score once, from the exact averages. The averages of the table
-are rounded for the reader, so they may add up to 0.001 more or less. By `zscore`
-a score may be below 0.
+are rounded for the reader, so they may add up to 0.001 more or less.
+
+By `zscore` a score may be below 0, and 0 is what a Stage gives in a composite
+result to whoever has no score in it. So a weighted sum with such a Stage in it
+takes the normalization `minmax` alone (`normalization_required`): with `none`
+whoever nobody judged would be ahead of everyone below the middle, and `max`
+gives those 0 too. A Competition that already has one of the two is read as
+before; how its Stages are scored cannot be changed until its rule is another
+one.
 
 A criterion of weight 1, scored 2, 4 and 6 by a strict judge and 8, 9 and 7 by a
 generous one:

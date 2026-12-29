@@ -157,14 +157,15 @@ type JudgeQueues interface {
 	Unscored(ctx context.Context, person, competitionID uuid.UUID) ([]uuid.UUID, error)
 }
 
-// seesJudged is whether what judges gave in one of c's Stages, as they are or
-// were when the caller asks about, or anything made of it, is for the caller:
-// ErrCompetesHere for one in an active Entrant until the first result is
-// published, whether judging is still on or not, and ErrJudgesHere while they
-// have something to score there themselves.
+// seesJudged is whether what judges gave in one of c's Stages, or what the
+// predictions sent for it are worth, as they are or were when the caller asks
+// about, or anything made of it, is for the caller: ErrCompetesHere for one in
+// an active Entrant until the first result is published, whether judging is
+// still on or not, and ErrJudgesHere while they have something to score there
+// themselves.
 func (s *service) seesJudged(ctx context.Context, p authz.Principal, c Competition, stages ...Stage) error {
 	person, ok := personID(p)
-	if !ok || !slices.ContainsFunc(stages, Stage.judged) {
+	if !ok || !slices.ContainsFunc(stages, Stage.closed) {
 		return nil
 	}
 	if c.LatestResult == nil {
@@ -173,6 +174,9 @@ func (s *service) seesJudged(ctx context.Context, p authz.Principal, c Competiti
 			return err
 		}
 		if competes {
+			if !slices.ContainsFunc(stages, Stage.judged) {
+				return ErrPredictsHere
+			}
 			return ErrCompetesHere
 		}
 	}

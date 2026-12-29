@@ -840,7 +840,7 @@ func TestProblemsICPCItemsHaveNoPoints(t *testing.T) {
 // the strategy takes: its presets, and a schema of the settings it knows.
 func TestDescriptionsMatchTheStrategies(t *testing.T) {
 	t.Parallel()
-	if got := Keys(); !slices.Equal(got, []string{"manual", "problems", "rubric"}) {
+	if got := Keys(); !slices.Equal(got, []string{"ctf", "manual", "metric", "problems", "rubric"}) {
 		t.Fatalf("Keys() = %v", got)
 	}
 	for _, key := range Keys() {
@@ -897,6 +897,7 @@ func TestDescriptionsMatchTheStrategies(t *testing.T) {
 		// more; the strategy's has what any of them takes.
 		some := map[string]map[string]string{
 			"problems": {"points": `{"points":5}`, "subtasks": `{"subtasks":[30,70]}`},
+			"ctf":      {"value": `{"value":{"type":"static","points":100}}`, "maxAttempts": `{"maxAttempts":5}`},
 			"rubric":   {"weight": `{"weight":0.3}`, "scale": `{"scale":[1,10]}`},
 		}[key]
 		if got := itemSettings(t, d.ItemSchema); !slices.Equal(got, slices.Sorted(maps.Keys(some))) {
