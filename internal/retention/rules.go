@@ -85,6 +85,10 @@ const (
 	// Stage and who sent it (competition_predictions,
 	// docs/competition-predictions.md "Retention"), the Event's end + 90 days.
 	CompetitionPredictionPeriod = 90 * day
+	// CompetitionFlagAttemptPeriod: when an Entrant tried a flag on a task and
+	// whether it was right (competition_flag_attempts,
+	// docs/competition-flags.md "Retention"), the Event's end + 90 days.
+	CompetitionFlagAttemptPeriod = 90 * day
 	// FormRespondentPeriod: an Unticketed respondent (event_form_respondents,
 	// docs/form-respondents.md), the Event's end + 2 years, as a guest's
 	// identity (an Event without a date: the row's created_at).
@@ -232,6 +236,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, competitionSubmissionRules()...)
 	rules = append(rules, competitionJudgingRules()...)
 	rules = append(rules, competitionPredictionRules()...)
+	rules = append(rules, competitionFlagRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -602,6 +607,20 @@ func competitionPredictionRules() []Rule {
 			failure = CASE state WHEN 'queued' THEN 'removed' ELSE failure END,
 			final_at = CASE state WHEN 'queued' THEN NULL ELSE final_at END,
 			state = CASE state WHEN 'queued' THEN 'failed' ELSE state END`,
+	}}
+}
+
+// competitionFlagRules delete what the Entrants of a Competition tried on its
+// tasks (docs/competition-flags.md "Retention") 90 days after its Event. How
+// many wrong ones there were stays (competition_flag_counts), and so do the
+// solves. An Event with no date is counted and left.
+func competitionFlagRules() []Rule {
+	ended := `(SELECT ` + eventEndSQL("se") + ` FROM events se JOIN competitions sc ON sc.event_id = se.id WHERE sc.id = fa.competition_id)`
+	return []Rule{{
+		Name: "competition_flag_attempts", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "competition_flag_attempts", alias: "fa", key: "id", Period: CompetitionFlagAttemptPeriod,
+		where:      ended + ` < $1`,
+		anchorless: ended + ` IS NULL`,
 	}}
 }
 

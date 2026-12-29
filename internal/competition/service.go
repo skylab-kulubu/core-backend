@@ -242,6 +242,8 @@ type service struct {
 	judges JudgeQueues
 	// predictions is whether files of predictions are scored (WithPredictions).
 	predictions bool
+	// flags is whether tasks are solved by their flags (WithFlags).
+	flags bool
 }
 
 // Option configures the Service.
@@ -270,6 +272,12 @@ func WithJudging(judges JudgeQueues) Option {
 // (docs/competition-predictions.md). Without it no Stage is made one.
 func WithPredictions() Option {
 	return func(s *service) { s.predictions = true }
+}
+
+// WithFlags lets tasks solved by their flags score a Stage
+// (docs/competition-flags.md). Without it no Stage is made one.
+func WithFlags() Option {
+	return func(s *service) { s.flags = true }
 }
 
 func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {
@@ -855,7 +863,7 @@ func (s *service) RestoreEntry(ctx context.Context, p authz.Principal, id, entry
 	if row.RevokedAt == nil {
 		return Entry{}, ErrConflict
 	}
-	if row.Source == scoring.SourceNative || row.Points == nil && row.Verdict == "" {
+	if row.Verdict == "" && (row.Points == nil || row.Source == scoring.SourceNative) {
 		return Entry{}, ErrStageNotManual
 	}
 	entrant, err := s.entrant(ctx, c.ID, row.EntrantID)
@@ -1015,7 +1023,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 	}
 	adjusted := map[uuid.UUID]*scoring.Points{}
 	for _, a := range l.adjustments {
-		if a.StageID != stage.ID || a.RevokedAt != nil || a.Points == nil {
+		if !stage.takes(a) || a.Points == nil {
 			continue
 		}
 		total := a.effect()

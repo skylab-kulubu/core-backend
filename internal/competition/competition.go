@@ -198,7 +198,8 @@ type Entry struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	EntrantID     uuid.UUID `json:"entrantId"`
-	// Source is scoring.SourceManual or scoring.SourceImport.
+	// Source is scoring.SourceManual, scoring.SourceImport or, of a task solved
+	// by its flag, scoring.SourceNative.
 	Source string `json:"source"`
 	// ImportID is the import that wrote the row, ExternalRank the place its
 	// source gave the score; absent on a row typed in. A score that brings

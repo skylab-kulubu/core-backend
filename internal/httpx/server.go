@@ -317,6 +317,11 @@ type Deps struct {
 	// leaves its routes unserved.
 	CompetitionTeamSignup *competition.TeamSignup
 
+	// CompetitionFlags serves the tasks solved by their flags
+	// (docs/competition-flags.md). Nil (COMPETITION_CTF off, or without its
+	// key) leaves its routes unserved.
+	CompetitionFlags *competition.Flags
+
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
 	// ProblemReportTeams shares the same switch. It also supplies the
@@ -1686,6 +1691,16 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/status", body16K, submissions.SetStatus)
 		app.Delete("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/content", body16K, submissions.RemoveContent)
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/files/:mediaId/link", body16K, submissions.FileLink)
+	}
+	if deps.CompetitionFlags != nil {
+		flags := handlers.NewCompetitionFlagHandler(deps.CompetitionFlags)
+		app.Get("/v1/competitions/:id/stages/:stageId/tasks/mine", flags.Mine)
+		app.Get("/v1/competitions/:id/stages/:stageId/tasks", flags.Tasks)
+		app.Get("/v1/competitions/:id/stages/:stageId/attempts", flags.Attempts)
+		app.Put("/v1/competitions/:id/stages/:stageId/items/:itemId/flags", body256K, flags.SetFlags)
+		app.Put("/v1/competitions/:id/stages/:stageId/items/:itemId/hints", body256K, flags.SetHints)
+		app.Post("/v1/competitions/:id/stages/:stageId/items/:itemId/attempts", body16K, handlers.LimitFlagCalls(), flags.Try)
+		app.Post("/v1/competitions/:id/stages/:stageId/items/:itemId/hints/:hintId/open", body16K, handlers.LimitFlagCalls(), flags.OpenHint)
 	}
 	if deps.CompetitionJudging != nil {
 		judging := handlers.NewCompetitionJudgingHandler(deps.CompetitionJudging)

@@ -344,6 +344,16 @@ one that is not a UUID or comes with a `period`.
 | 404 | `prediction_not_found` | | One of the predictions to choose is not the Entrant's in the Stage, or failed. |
 | 422 | `metric_key_invalid` | `reason`, `line?` | The file cannot be an answer key: `unreadable` (no CSV of UTF-8 text with two columns), `columns`, `row_count`, `row_twice` or `value`, on that line. |
 | 409 | `submission_changed` | `lastVersion`, `lastStatus?` | The submission is not the Entrant's last any more, its content is gone (a disqualified one may still go back to `pending`), its status is not `basedOnStatus`, or the last version is not `basedOnVersion`. The fields are the last version's now: 0 and no status when there is none. Reload it. To its judge also, without `lastVersion` and `lastStatus`: an organizer took it out, or its Entrant is out. |
+| 409 | `flags_not_taken` | | No flags score the Stage ([competition-flags.md](competition-flags.md)). This and the next two are `tryRefusal` in the Entrant's own view too, as is `competition_status`. |
+| 409 | `flags_not_open` | | The Stage has not started, by core's clock. |
+| 409 | `flags_closed` | | The Stage has ended, by core's clock. |
+| 409 | `task_not_ready` | | The task has no flag, or one of another key: an organizer sets its flags again. |
+| 409 | `already_solved` | | The Entrant solved the task: it takes no flag, and opens no hint, any more. |
+| 409 | `flag_attempt_limit` | | The Entrant tried as many wrong flags as the task takes (`maxAttempts`). |
+| 429 | `flag_rate_limited` | `retryAfterSeconds` | The Entrant tried `wrongPerMinute` wrong flags in the Stage within a minute, or one person asked more than 100 times in one, counted per server instance. The flag was not compared. The `Retry-After` header gives the same wait. |
+| 409 | `hint_cost_not_covered` | | The hint costs more than the Entrant's score. |
+| 404 | `hint_not_found` | | The task has no hint with that id. |
+| 409 | `hint_opened` | | A hint an Entrant opened is changed or left out. |
 | 403 | `competes_here` | | An organizer decides nothing about the submissions of a Competition they are an Entrant of, nor leaves a judge's scores out; and until the first result is published they get no table, file, preview, advancement by rank or score or tiebreak made of what judges gave, nor the table of an earlier moment when they did. Another organizer does it. |
 | 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results" says when each `code` is given, `verdict_changed` and `revoked_before` among them). Send `skipRefused=true` to leave them out. |
 | 400 | `file_required`, `file_unreadable` | | The import has no `file`, or it broke off. `import_empty` and `import_unreadable` (400) are the attendee import's; a file with a NUL byte (UTF-16) is `import_unreadable` too. |
@@ -443,7 +453,7 @@ Entrant is named twice.
 | `ahead_of_not_tiebreak` | adjustment | A penalty or bonus with `aheadOf`. |
 | `score_list_empty` | bulk score write | `items` is empty. |
 | `too_many_scores` | bulk score write | `items` has more than 500 scores. |
-| `strategy_unknown` | Stage | `strategy` is not a known way to score, or is `rubric` while judging is off or `metric` while files of predictions are. |
+| `strategy_unknown` | Stage | `strategy` is not a known way to score, or is `rubric` while judging is off, `metric` while files of predictions are, or `ctf` while flags are. |
 | `stage_config_invalid` | Stage | The strategy does not take the setting; `fields` names what is wrong. |
 | `stage_dates_invalid` | Stage | `endsAt` is not after `startsAt`. |
 | `stage_start_required` | Stage, verdict, restore | The setting counts from the Stage's start (`icpc`, `atcoder`, `decay`) and there is no `startsAt`. |
@@ -469,6 +479,10 @@ Entrant is named twice.
 | `item_key_taken` | questions | Another live question of the Stage has the `key`. |
 | `item_name_invalid` | questions | `name` is longer than 200 characters or has a NUL character. |
 | `item_config_invalid` | questions, Stage | The strategy does not take the question's setting; `fields` names what is wrong. |
+| `flag_type_invalid`, `flag_invalid` | flags, trying one | The flag is neither `static` nor `regex`; or it is empty, over 500 characters or no text. |
+| `flag_pattern_invalid` | flags | The pattern is not one Go (RE2) reads, it matches the empty text, or it is longer than 1000 with its repetitions written out. |
+| `too_many_flags`, `too_many_hints` | flags, hints | More than 10 on a question. |
+| `hint_invalid` | hints | A hint's text is empty or over 2000 characters, its cost is not 0–1 000 000, or its `id` comes twice. |
 | `item_position_invalid` | questions | `position` is not a place in the list. |
 | `too_many_items` | questions | The Stage has 100 questions, the archived ones included. |
 | `unknown_item` | verdict, restore | `itemId` is not a live question of the Stage. |

@@ -58,8 +58,9 @@ func CopyForEvent(off ...string) event.CompetitionCopier {
 // hidden), and its Items but the archived ones. A Stage scored by one of off,
 // the strategies that are off, is scored by hand in the copy. How the result
 // is made of several stages, their weights included, is copied too; archived
-// stages and a Stage's answer key are not. Entrants and their members, who advanced, submissions, adjustments,
-// published results and the cancel reason are not copied. by is who copies:
+// stages and a Stage's answer key are not, nor the flags and hints of its tasks.
+// Entrants and their members, who advanced, submissions, adjustments, published
+// results and the cancel reason are not copied. by is who copies:
 // the copy's creator when they have an account row, and the actor of its
 // lifecycle record's first row, which names the source.
 func CopyOne(ctx context.Context, tx pgx.Tx, source, id, eventID uuid.UUID, name *string, shift func(time.Time) time.Time, by audit.Actor, off []string) error {

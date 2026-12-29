@@ -59,7 +59,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v41)
+## Rules (rule set v42)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -351,6 +351,12 @@ Files of predictions ([`competition-predictions.md`](competition-predictions.md#
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `competition_prediction_files` | a `competition_predictions` row that still has its file or names who sent it | `CompetitionPredictionPeriod`, 90 days after the Event end; one of an Event with no date is counted as `anchorless`, never changed | `media_id` and `submitted_by` cleared; the Media is detached and purged 30 days later as any detached Media. The scores and the choice stay; a file still queued becomes `failed` with `removed` |
+
+Flags the Entrants tried ([`competition-flags.md`](competition-flags.md#retention); rule set v42), whatever `COMPETITION_CTF` says
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `competition_flag_attempts` | a `competition_flag_attempts` row | `CompetitionFlagAttemptPeriod`, 90 days after the Event end; one of an Event with no date is counted as `anchorless`, never changed | the row is deleted; how many were wrong (`competition_flag_counts`) and the solves in the ledger stay |
 
 ## Schedule, lock and periods
 

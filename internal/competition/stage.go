@@ -280,6 +280,10 @@ func (st Stage) scoresErrors() bool {
 // them who organizes it too, before the first result (seesJudged).
 func (st Stage) closed() bool { return st.judged() || st.predicts() }
 
+// flagged reports whether tasks solved by their flags score the Stage
+// (docs/competition-flags.md).
+func (st Stage) flagged() bool { return st.Strategy == scoring.StrategyCTF }
+
 // liveItems are the Items that count, as the strategy reads them.
 func (st Stage) liveItems() []scoring.Item {
 	var out []scoring.Item
@@ -495,13 +499,17 @@ func (s *service) Strategies() []string {
 }
 
 // off are the strategies no Stage can be given now: the judges' while judging
-// is (WithJudging), and that of files of predictions (WithPredictions).
+// is (WithJudging), that of files of predictions (WithPredictions) and that of
+// tasks solved by their flags (WithFlags).
 func (s *service) off() (keys []string) {
 	if s.judges == nil {
 		keys = append(keys, scoring.StrategyRubric)
 	}
 	if !s.predictions {
 		keys = append(keys, scoring.StrategyMetric)
+	}
+	if !s.flags {
+		keys = append(keys, scoring.StrategyCTF)
 	}
 	return keys
 }

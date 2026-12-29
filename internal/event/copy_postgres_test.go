@@ -40,7 +40,7 @@ func newCopyDatabase(t *testing.T) copyDatabase {
 			t.Fatal(err)
 		}
 	}
-	store := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(scoring.StrategyRubric, scoring.StrategyMetric))
+	store := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(scoring.StrategyRubric, scoring.StrategyMetric, scoring.StrategyCTF))
 	d := copyDatabase{
 		pool: pool, store: store,
 		svc:   event.NewService(store, authz.NewAuthorizer(authz.DefaultPolicy())),
@@ -365,7 +365,7 @@ func TestPostgresCopyIntoAnotherTeam(t *testing.T) {
 	}
 }
 
-// A Stage judges score is scored by hand in the copy while judging is off.
+// A Stage of a strategy that is off is scored by hand in the copy.
 func TestPostgresCopyWhileAStrategyIsOff(t *testing.T) {
 	d := newCopyDatabase(t)
 	ctx := t.Context()
@@ -374,10 +374,12 @@ func TestPostgresCopyWhileAStrategyIsOff(t *testing.T) {
 		off              []string
 		want             string
 	}{
-		"Jüri açıkken":    {scoring.StrategyRubric, `{"preset": "weighted"}`, []string{scoring.StrategyMetric}, `rubric {"preset": "weighted"} 2`},
+		"Jüri açıkken":    {scoring.StrategyRubric, `{"preset": "weighted"}`, []string{scoring.StrategyMetric, scoring.StrategyCTF}, `rubric {"preset": "weighted"} 2`},
 		"Jüri kapalıyken": {scoring.StrategyRubric, `{"preset": "weighted"}`, []string{scoring.StrategyRubric}, `manual {} 0`},
-		"Ölçü açıkken":    {scoring.StrategyMetric, `{"metric": "rmse"}`, []string{scoring.StrategyRubric}, `metric {"metric": "rmse"} 2`},
+		"Ölçü açıkken":    {scoring.StrategyMetric, `{"metric": "rmse"}`, []string{scoring.StrategyRubric, scoring.StrategyCTF}, `metric {"metric": "rmse"} 2`},
 		"Ölçü kapalıyken": {scoring.StrategyMetric, `{"metric": "rmse"}`, []string{scoring.StrategyRubric, scoring.StrategyMetric}, `manual {} 0`},
+		"CTF açıkken":     {scoring.StrategyCTF, `{"preset": "ctfd-static"}`, []string{scoring.StrategyRubric, scoring.StrategyMetric}, `ctf {"preset": "ctfd-static"} 2`},
+		"CTF kapalıyken":  {scoring.StrategyCTF, `{"preset": "ctfd-static"}`, []string{scoring.StrategyRubric, scoring.StrategyCTF}, `manual {} 0`},
 	} {
 		if _, err := d.pool.Exec(ctx, `UPDATE competition_stages st SET strategy = $1, config = $2::jsonb FROM competitions c
 			WHERE c.id = st.competition_id AND c.event_id = $3 AND st.name = 'Ön eleme'`, c.strategy, c.config, d.source.ID); err != nil {

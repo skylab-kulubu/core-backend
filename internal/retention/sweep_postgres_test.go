@@ -354,6 +354,7 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	want["competition_judge_people"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["competition_judge_record"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["competition_prediction_files"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["competition_flag_attempts"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	// form_respondents has its own test (form_respondents_postgres_test.go).
 	want["form_respondents"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
@@ -416,6 +417,7 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	applied["competition_judge_people"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["competition_judge_record"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["competition_prediction_files"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_flag_attempts"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["form_respondents"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["linked_guest_details"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
@@ -522,8 +524,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 			t.Errorf("row id %s reached a record or a log line", id)
 		}
 	}
-	// Three runs of the 62 rules.
-	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 186 {
+	// Three runs of the 63 rules.
+	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 189 {
 		t.Fatalf("rule records %d", got)
 	}
 	if got := scalar[string](t, pool, `SELECT string_agg(mode || ':' || status || ':' || triggered_by, ',' ORDER BY started_at, mode DESC) FROM retention_runs`); got != "dry-run:ok:schedule,apply:ok:schedule,apply:ok:schedule" {

@@ -427,6 +427,10 @@ func main() {
 		obslog.Fatal(err)
 	}
 	log.Printf("competition metric: %s (COMPETITION_METRIC)", onOffWord(authzPolicy.CompetitionMetric))
+	flagKey, err := competitionFlagsOn(os.Getenv, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// What a copied Competition cannot be scored with while it is off.
 	var unscored []string
 	if !judgingOn {
@@ -434,6 +438,9 @@ func main() {
 	}
 	if !authzPolicy.CompetitionMetric {
 		unscored = append(unscored, scoring.StrategyMetric)
+	}
+	if flagKey == nil {
+		unscored = append(unscored, scoring.StrategyCTF)
 	}
 	teamSignupOn, err := onOff(os.Getenv, "COMPETITION_TEAM_SIGNUP")
 	if err != nil {
@@ -1804,6 +1811,12 @@ func main() {
 		scored = append(scored, competition.WithPredictions())
 		worker("competition predictions", competition.NewPredictionScorer(predictions, files).Run(workers, log.Printf))
 	}
+	// The tasks solved by their flags (docs/competition-flags.md).
+	var competitionFlags *competition.Flags
+	if flagKey != nil {
+		competitionFlags = competition.NewFlags(competitions, events, az, competition.NewPostgresFlags(pool, flagKey), competition.WithPublic(publicResults))
+		scored = append(scored, competition.WithFlags())
+	}
 	// The teams the competitors make themselves
 	// (docs/competition-team-signup.md).
 	var competitionTeamSignup *competition.TeamSignup
@@ -2086,6 +2099,7 @@ func main() {
 		CompetitionJudging:     competitionJudging,
 		CompetitionPredictions: competitionPredictions,
 		CompetitionTeamSignup:  competitionTeamSignup,
+		CompetitionFlags:       competitionFlags,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,

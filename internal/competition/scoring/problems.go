@@ -291,12 +291,21 @@ func (Problems) Standings(in Input) ([]Standing, error) {
 			return nil, err
 		}
 	}
+	return c.standings(in, worth, func(Item, uuid.UUID) Points { return 0 })
+}
+
+// standings are the active Entrants with a verdict on any Item, by what each
+// Item is worth and what bonus adds to one that the Entrant solved.
+func (c problemsConfig) standings(in Input, worth []itemWorth, bonus func(item Item, entrant uuid.UUID) Points) ([]Standing, error) {
 	scores := map[uuid.UUID]Points{}
 	var out []Standing
 	for entrant, on := range in.verdicts() {
 		s := Standing{EntrantID: entrant, Items: make([]ItemResult, 0, len(in.Items))}
 		for i, item := range in.Items {
 			r := c.result(in.StartsAt, item, worth[i], on[item.ID])
+			if r.Solved {
+				r.Points += bonus(item, entrant)
+			}
 			sum, ok := add(s.Score, r.Points)
 			if !ok {
 				return nil, errOverflow

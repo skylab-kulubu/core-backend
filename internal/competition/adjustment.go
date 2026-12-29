@@ -19,6 +19,9 @@ const (
 	AdjustmentPenalty = "penalty"
 	// AdjustmentBonus adds its points.
 	AdjustmentBonus = "bonus"
+	// AdjustmentHint takes off what a hint cost the Entrant that opened it
+	// (Flags.OpenHint). No organizer writes one.
+	AdjustmentHint = "hint"
 	// AdjustmentTiebreak is a decision made outside the contest: the
 	// Entrant ranks ahead of the ones it was tied with (AheadOf), until
 	// somebody else reaches the tie.
@@ -26,15 +29,15 @@ const (
 )
 
 // Adjustment is an organizer's correction of an Entrant's result with its
-// reason. It is a ledger row: only revoked, never edited or deleted.
+// reason, or what a hint cost it. It is a ledger row: only revoked, never edited or deleted.
 type Adjustment struct {
 	ID            uuid.UUID `json:"id"`
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	EntrantID     uuid.UUID `json:"entrantId"`
 	Kind          string    `json:"kind"`
-	// Points is what a penalty takes off or a bonus adds, always positive;
-	// absent on a tiebreak.
+	// Points is what a penalty or a hint takes off or a bonus adds, always
+	// positive; absent on a tiebreak.
 	Points *scoring.Points `json:"points,omitempty"`
 	// AheadOf are the Entrants a tiebreak puts its Entrant ahead of: the
 	// ones it shared its rank with when it was written. Later it orders
@@ -57,6 +60,9 @@ type Adjustment struct {
 	RevokedBy    *uuid.UUID `json:"revokedBy,omitempty"`
 	RevokeReason string     `json:"revokeReason,omitempty"`
 	RevokedBasis string     `json:"revokedBasis,omitempty"`
+
+	// hintOf is the Item whose hint a hint's paid for, nil on the others.
+	hintOf *uuid.UUID
 }
 
 // AdjustmentInput is a new Adjustment in a Stage (the first one when StageID
@@ -188,7 +194,7 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 		in.Entries = append(in.Entries, entry)
 	}
 	for _, a := range l.adjustments {
-		if a.StageID != stage.ID || a.RevokedAt != nil || a.Kind == AdjustmentTiebreak {
+		if !stage.takes(a) || a.Kind == AdjustmentTiebreak {
 			continue
 		}
 		in.Adjustments = append(in.Adjustments, scoring.Adjustment{
@@ -211,13 +217,26 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 	return standings, chain, err
 }
 
-// effect is what the adjustment does to the score: a penalty's points taken
-// off, a bonus's added, nothing for a tiebreak.
+// takes reports whether the adjustment is the Stage's and counts: it is not
+// revoked, nor what a hint of an archived Item cost.
+func (st Stage) takes(a Adjustment) bool {
+	if a.StageID != st.ID || a.RevokedAt != nil {
+		return false
+	}
+	if a.hintOf == nil {
+		return true
+	}
+	_, err := st.liveItem(*a.hintOf)
+	return err == nil
+}
+
+// effect is what the adjustment does to the score: a penalty's and a hint's
+// points taken off, a bonus's added, nothing for a tiebreak.
 func (a Adjustment) effect() scoring.Points {
 	switch {
 	case a.Points == nil:
 		return 0
-	case a.Kind == AdjustmentPenalty:
+	case a.Kind == AdjustmentPenalty || a.Kind == AdjustmentHint:
 		return -*a.Points
 	case a.Kind == AdjustmentBonus:
 		return *a.Points
