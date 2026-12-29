@@ -427,6 +427,12 @@ recorded, `ahead` a database newer than the image); on failure `"ok":false` and 
 `DATABASE_MIGRATIONS_MODE=off` starts the server without touching the schema; `apply` (the default, unset) migrates at
 start-up as before. With the job, the server runs with `off` and a role that only reads and writes.
 
+**An older image on a newer schema.** After a release is taken back the database keeps its migrations.
+A database newer than the image does not stop it: the image applies nothing, changes no row and serves
+(`"ahead":true` in the report). The release relies on it to go back to the image before. It says that the image
+starts, not that each query of it still works: a migration that drops or renames what the image before reads waits
+for a later release.
+
 ### Commands
 
 The same binary runs one-off commands: `core-backend <command> [flags]`, for example `healthcheck`, `migrate`,
