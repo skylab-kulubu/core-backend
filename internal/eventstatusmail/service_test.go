@@ -455,7 +455,8 @@ func TestCancellationMailSkipsCancelledTickets(t *testing.T) {
 
 // A member is named by their subject under a key of the mail and the person,
 // so SkyNotify can tell them in the inbox; a guest Ticket under their address
-// is theirs, whichever came first, and a guest alone has no subject.
+// is theirs, whichever came first, and a guest alone has no subject: their
+// Ticket is in the key.
 func TestMembersAreNamedByTheirSubject(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -477,6 +478,16 @@ func TestMembersAreNamedByTheirSubject(t *testing.T) {
 	if len(mails) != 2 || len(e.mail.sent) != 2*len(want) {
 		t.Fatalf("%d mails queued, sent %+v", len(mails), e.mail.sent)
 	}
+	tickets, err := e.tickets.ListByEvent(t.Context(), e.ev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := map[string]uuid.UUID{"ada@example.com": ada, "ikiz@example.com": ikiz}
+	for _, tk := range tickets {
+		if tk.GuestEmail == "grace@example.com" {
+			holder[tk.GuestEmail] = tk.ID
+		}
+	}
 	for _, s := range e.mail.sent {
 		typ, row := "core.event-cancelled", mails[0].ID
 		if s.kind == mail.EventStatusReinstated {
@@ -485,7 +496,7 @@ func TestMembersAreNamedByTheirSubject(t *testing.T) {
 		if s.sub != want[s.to] {
 			t.Errorf("%s: subject %s, want %s", s.to, s.sub, want[s.to])
 		}
-		if key := "core:" + typ + ":" + row.String() + ":" + s.sub.String() + ":v1"; s.key != key {
+		if key := "core:" + typ + ":" + row.String() + ":" + holder[s.to].String() + ":v1"; s.key != key {
 			t.Errorf("%s: key %s, want %s", s.to, s.key, key)
 		}
 		if s.eventID != e.ev.ID || s.expires == nil || !s.expires.Equal(*e.ev.EndsAt()) {
