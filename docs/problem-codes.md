@@ -511,6 +511,7 @@ Entrant is named twice.
 | `entrant_person_unknown` | hide a name in a Series | The Entrant is a team, or its Ticket has neither an account nor an e-mail, so its person cannot be found in the other rounds. Hide the name in its own Competition's result. |
 | `aggregation_invalid` | Series | `aggregation` is not a known rule. |
 | `tie_rule_invalid` | Series | `tieRule` is not `shared` or `more_rounds`. |
+| `series_needs_rank_points` | Series, put into a Series, Stage, add or remove a Stage, composite | The Series adds scores up (`sum`, `best_n`) and the Competition's result comes from the judges' `zscore` or from predictions scored by `rmse` or `mae`, so its scores may be below 0. Choose `rank_points` (or `count_awards`) for the Series. |
 | `best_n_invalid` | Series | `bestN` is not 1–100, or is missing with `best_n`. |
 | `rank_points_invalid` | Series | `rankPoints` has more than 100 points or a negative one, or is empty with `rank_points`. |
 | `too_many_score_presets` | Series | `scorePresets` has more than 20 scores. |

@@ -1511,6 +1511,24 @@ A copy of an Event or a Competition is in no Series.
 Equal totals share the rank with `tieRule` `shared` (1, 1, 3; the default);
 `more_rounds` puts who took part in more rounds first, and only then shares.
 
+**Scores below 0.** A round nobody was in adds 0, so by `sum` and `best_n`
+whoever stayed away would be ahead of who took part and got less. A Competition
+whose result comes from the judges' `zscore`
+([competition-judging.md](competition-judging.md#scoring)) or from predictions
+scored by `rmse` or `mae`
+([competition-predictions.md](competition-predictions.md)) is therefore in no
+Series that adds scores up (`competition_invalid`, `series_needs_rank_points`):
+take `rank_points`. Its result comes from it when the last Stage alone decides
+and is scored so, or when a weighted sum takes such a Stage's scores as they are
+(`none`). It is checked when the Competition is put in, when its Stages or its
+`composite` change, and when the Series' `aggregation` changes. Archived
+Competitions and those cancelled with their Event count then, since they may
+come back; one cancelled on its own does not. How the Stages are scored now is
+what is checked: a version published by `zscore` before a change counts as it is
+until the next one is published. A Series that already has such a Competition is
+read as before, and everything else about the two can still change. A score
+below 0 that an organizer types in, or a penalty makes, is taken as it is.
+
 **What counts:** the last published version of each Competition in the Series
 that is not archived nor cancelled, whose Event is published and not
 archived. Unpublished corrections do not. A Competition with `publicResults`

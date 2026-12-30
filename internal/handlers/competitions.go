@@ -34,6 +34,7 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrNameTooLong:           fmt.Sprintf("Yarışma adını en fazla %d karakter olacak şekilde kısaltın.", competition.MaxNameRunes),
 	competition.ErrDescriptionTooLong:    fmt.Sprintf("Açıklamayı en fazla %d karakter olacak şekilde kısaltın.", competition.MaxDescriptionRunes),
 	competition.ErrReasonTooLong:         fmt.Sprintf("Gerekçeyi en fazla %d karakter olacak şekilde kısaltın.", competition.MaxReasonRunes),
+	competition.ErrSeriesAddsScores:      "Puanları sıfırın altına inebilen bir yarışma, puanları toplayan seride olamaz; serinin toplama kuralını derece puanı (rank_points) yapın.",
 	competition.ErrEntrantModeInvalid:    "Katılım türü geçersiz. Bireysel, takım ya da ikisini seçin.",
 	competition.ErrTeamSize:              fmt.Sprintf("Takım üye sayısı 1–%d arasında olur, en azı en çoğundan büyük olamaz.", competition.MaxTeamSize),
 	competition.ErrTeamNameRequired:      "Takımın adını girin.",

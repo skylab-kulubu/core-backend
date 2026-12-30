@@ -214,7 +214,7 @@ func (h *CompetitionHandler) GetSeries(c fiber.Ctx) error {
 // UpdateSeries is PATCH /v1/series/{id}.
 //
 //	@Summary		Serinin ayarlarını değiştir
-//	@Description	Gövdede verilen alanları değiştirir; tablo her okumada yeni ayarla hesaplanır. best_n bestN ister, rank_points rankPoints ister. Sahip ekip değişmez. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.
+//	@Description	Gövdede verilen alanları değiştirir; tablo her okumada yeni ayarla hesaplanır. best_n bestN ister, rank_points rankPoints ister. Serideki bir yarışmanın sonucu jürinin z-puanından ya da hata ölçülü (rmse, mae) tahminden geliyorsa puanlar sıfırın altına inebilir; o seride sum ve best_n seçilmez (series_needs_rank_points). Sahip ekip değişmez. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.
 //	@ID				updateSeries
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -223,7 +223,7 @@ func (h *CompetitionHandler) GetSeries(c fiber.Ctx) error {
 //	@Param			id		path		string	true	"Seri"	format(uuid)
 //	@Param			body	body		SeriesUpdateRequest	true	"Değişecek alanlar"
 //	@Success		200		{object}	competition.Series
-//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz, puan geçersiz (invalid_points) ya da ayar hatalı (competition_invalid; reason: name_required, name_too_long, slug_invalid, aggregation_invalid, tie_rule_invalid, best_n_invalid, rank_points_invalid, too_many_score_presets)"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz, puan geçersiz (invalid_points) ya da ayar hatalı (competition_invalid; reason: name_required, name_too_long, slug_invalid, aggregation_invalid, tie_rule_invalid, best_n_invalid, rank_points_invalid, too_many_score_presets, series_needs_rank_points)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Serinin ayarlarını yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Seri yok ya da arşivde"
@@ -495,7 +495,7 @@ type competitionSeriesBody struct {
 // SetSeries is PUT /v1/competitions/{id}/series.
 //
 //	@Summary		Yarışmayı seriye bağla ya da ayır
-//	@Description	seriesId verilen seriye bağlar (başka serideyse ondan ayırır), null seriden ayırır. Seri yarışmanın yalnız ilan edilmiş sonucunu sayar. Etkinlik serinin sahip ekibinin ya da alt ekiplerinden birinin olmalıdır. İptal edilmiş yarışma değişmez. Yetki: hem etkinliğin yarışmalarını hem serinin sahip ekibinin yarışmalarını yönetmek (competition:manage, Lider ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan ekibin üyesi). Seriden ayırırken o serinin sahip ekibi için de aranır.
+//	@Description	seriesId verilen seriye bağlar (başka serideyse ondan ayırır), null seriden ayırır. Seri yarışmanın yalnız ilan edilmiş sonucunu sayar. Etkinlik serinin sahip ekibinin ya da alt ekiplerinden birinin olmalıdır. Sonucu jürinin z-puanından ya da hata ölçülü (rmse, mae) tahminden gelen yarışma, puanları toplayan (sum, best_n) seriye bağlanmaz (series_needs_rank_points). İptal edilmiş yarışma değişmez. Yetki: hem etkinliğin yarışmalarını hem serinin sahip ekibinin yarışmalarını yönetmek (competition:manage, Lider ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan ekibin üyesi). Seriden ayırırken o serinin sahip ekibi için de aranır.
 //	@ID				setCompetitionSeries
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -504,7 +504,7 @@ type competitionSeriesBody struct {
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionSeriesRequest	true	"Seri ya da null"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz ya da yarışmanın puanları sıfırın altına inebilir ve seri puanları topluyor (competition_invalid; reason: series_needs_rank_points)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğin ya da serinin yarışmalarını yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma ya da etkinlik yok, arşivde ya da kişi göremiyor (not_found) ya da seri yok ya da arşivde (series_not_found)"
