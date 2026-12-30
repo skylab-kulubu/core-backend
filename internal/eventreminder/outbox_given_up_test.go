@@ -12,7 +12,7 @@ import (
 
 // A refusal and a reminder that missed the Event's day are given up on the
 // shared outbox counter (docs/outbox-metrics.md); an unanswered guest mail
-// is not. Not parallel: the counter is the process's.
+// is tried again. Not parallel: the counter is the process's.
 func TestGiveUpsAreCountedOnTheOutboxCounter(t *testing.T) {
 	expired := outbox.GivenUp(outbox.EventReminderMails, outbox.Expired)
 	refused := outbox.GivenUp(outbox.EventReminderMails, outbox.Refused)
@@ -24,9 +24,9 @@ func TestGiveUpsAreCountedOnTheOutboxCounter(t *testing.T) {
 	f.queue1(u)
 	f.mail.fail = map[string]error{
 		r.OwnerID.String():       &mail.SendError{Status: http.StatusUnprocessableEntity, Code: "validation_error"},
-		"unanswered@example.com": mail.ErrMaybeDelivered,
+		"unanswered@example.com": &mail.SendError{},
 	}
-	if report, err := f.service(t, mail.EventReminderType).Pass(context.Background()); err != nil || report.Rejected != 1 || report.Uncertain != 1 {
+	if report, err := f.service(t, mail.EventReminderType).Pass(context.Background()); err != nil || report.Rejected != 1 || report.Retried != 1 {
 		t.Fatalf("report %+v err %v", report, err)
 	}
 	late := newFixture()

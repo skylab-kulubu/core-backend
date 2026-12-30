@@ -82,12 +82,13 @@ type Mail struct {
 type Outcome string
 
 const (
-	Sent      Outcome = "sent"
-	Dropped   Outcome = "dropped"
-	Skipped   Outcome = "skipped"
-	Rejected  Outcome = "rejected"
-	Expired   Outcome = "expired"
-	Uncertain Outcome = "uncertain"
+	Sent     Outcome = "sent"
+	Dropped  Outcome = "dropped"
+	Skipped  Outcome = "skipped"
+	Rejected Outcome = "rejected"
+	Expired  Outcome = "expired"
+	// Rows of older releases may also hold "uncertain": a guest's mail that
+	// got no answer, before guests' mails went under a key.
 )
 
 // Queue is the reminder's plan and queue (PostgresQueue).
@@ -193,18 +194,17 @@ func PlanWindow(now time.Time, location *time.Location) (Window, bool) {
 // Report counts one pass: Events and Planned rows; mails Sent, Dropped
 // (the Event is no longer published, or not on that day), Skipped (no one
 // to write to), Rejected by SkyNotify, Expired (the Event's day began before
-// it went), Uncertain (a guest's mail went out and no answer came; it is
-// not tried again) and Retried later. Limited is true when the per-minute
-// bound stopped the pass.
+// it went) and Retried later. Limited is true when the per-minute bound
+// stopped the pass.
 type Report struct {
-	Events, Planned                                      int
-	Sent, Dropped, Skipped, Rejected, Expired, Uncertain int
-	Retried                                              int
-	Limited                                              bool
+	Events, Planned                           int
+	Sent, Dropped, Skipped, Rejected, Expired int
+	Retried                                   int
+	Limited                                   bool
 }
 
 func (r Report) any() bool {
-	return r.Events+r.Planned+r.Sent+r.Dropped+r.Skipped+r.Rejected+r.Expired+r.Uncertain+r.Retried > 0
+	return r.Events+r.Planned+r.Sent+r.Dropped+r.Skipped+r.Rejected+r.Expired+r.Retried > 0
 }
 
 // IdempotencyKey is a member's reminder's key: the type, the Event, its
@@ -347,9 +347,6 @@ func (s *Service) deliver(ctx context.Context, claimed Mail, report *Report) ([]
 	err = s.config.Mail.EventReminder(ctx, s.config.Type, key, holder, s.vars(ev, to.ticket), source, ev.EndsAt())
 	var refused *mail.SendError
 	switch {
-	case errors.Is(err, mail.ErrMaybeDelivered):
-		report.Uncertain++
-		return group, Uncertain, nil
 	case errors.As(err, &refused) && refused.Permanent():
 		// SkyNotify refuses this body itself (400, 422): the same body would
 		// be refused again.
@@ -470,8 +467,8 @@ func (s *Service) Run(ctx context.Context, logf func(string, ...any)) <-chan str
 			case err != nil && ctx.Err() == nil:
 				logf("event reminder: %v", err)
 			case report.any():
-				logf("event reminder: %d events and %d tickets planned; %d sent, %d dropped, %d skipped, %d refused by SkyNotify, %d expired, %d guest mails unanswered and not tried again, %d tried again later",
-					report.Events, report.Planned, report.Sent, report.Dropped, report.Skipped, report.Rejected, report.Expired, report.Uncertain, report.Retried)
+				logf("event reminder: %d events and %d tickets planned; %d sent, %d dropped, %d skipped, %d refused by SkyNotify, %d expired, %d tried again later",
+					report.Events, report.Planned, report.Sent, report.Dropped, report.Skipped, report.Rejected, report.Expired, report.Retried)
 			}
 			select {
 			case <-ctx.Done():

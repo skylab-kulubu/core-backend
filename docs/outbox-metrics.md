@@ -100,8 +100,7 @@ Not counted, as designed endings: a preference or a kind switched off
 news (Event cancelled, archived, moved or over, Ticket cancelled), a row
 superseded by a newer one (an opposite membership change, a newer news
 job, a changed answer to a problem report, even if SkyNotify refuses the
-old one, a new review of a submission), a cancellation undone, a guest mail whose answer was lost
-(`uncertain`: the mail may have gone). A row of a kind switched off keeps
+old one, a new review of a submission), a cancellation undone. A row of a kind switched off keeps
 waiting and counts as pending until its kind is on again.
 
 ## Watchdog thresholds

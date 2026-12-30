@@ -470,22 +470,47 @@ func TestAFailureKeepsTheRowAndTheRetryTellsOnlyWhoWasNotReached(t *testing.T) {
 	}
 }
 
-func TestARefusalOrAnUnansweredGuestMailIsNotTriedAgain(t *testing.T) {
+func TestARefusalIsNotTriedAgain(t *testing.T) {
 	f := setup(t)
 	row := f.queue1(nil)
-	f.mail.fail = map[string]error{
-		f.member.String(): &mail.SendError{Status: http.StatusUnprocessableEntity},
-		"can@example.com": mail.ErrMaybeDelivered,
-	}
+	f.mail.fail = map[string]error{f.member.String(): &mail.SendError{Status: http.StatusUnprocessableEntity}}
 	report, err := f.svc.Pass(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Rejected != 1 || report.Uncertain != 1 || report.Retried != 0 || f.queue.len() != 0 {
+	if report.Rejected != 1 || report.Sent != 1 || report.Retried != 0 || f.queue.len() != 0 {
 		t.Fatalf("report %+v, rows %d", report, f.queue.len())
 	}
 	if got := f.queue.sends[row.ID]; len(got) != 1 || got[0] != f.tickets[1].ID {
-		t.Fatalf("sends %v: the unanswered guest counts as reached, the refused member does not", got)
+		t.Fatalf("sends %v: the refused member does not count as reached", got)
+	}
+}
+
+// A guest's mail that got no answer is tried again under the same key, made
+// of the guest's Ticket; another guest's is another key.
+func TestAnUnansweredGuestMailIsTriedAgainUnderItsKey(t *testing.T) {
+	f := setup(t)
+	f.tickets[4].GuestEmail = "ece@example.com"
+	row := f.queue1(nil)
+	f.mail.fail = map[string]error{"can@example.com": &mail.SendError{}}
+	if report, err := f.svc.Pass(context.Background()); err != nil || report.Retried != 1 {
+		t.Fatalf("report %+v err %v", report, err)
+	}
+	f.queue.due[row.ID] = now
+	f.mail.fail = nil
+	if report, err := f.svc.Pass(context.Background()); err != nil || report.Changes != 1 {
+		t.Fatalf("report %+v err %v", report, err)
+	}
+	keys := map[string][]string{}
+	for _, c := range f.mail.calls {
+		keys[c.holder.Email] = append(keys[c.holder.Email], c.key)
+	}
+	can, ece := eventupdatenotify.IdempotencyKey(row.ID, f.tickets[1].ID), eventupdatenotify.IdempotencyKey(row.ID, f.tickets[4].ID)
+	if got := keys["can@example.com"]; len(got) != 2 || got[0] != can || got[1] != can {
+		t.Fatalf("keys %v, want %s twice", keys, can)
+	}
+	if got := keys["ece@example.com"]; len(got) != 1 || got[0] != ece || ece == can {
+		t.Fatalf("keys %v, want %s", keys, ece)
 	}
 }
 

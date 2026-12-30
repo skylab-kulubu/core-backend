@@ -45,7 +45,7 @@ doubling to 30 min, a day): see ticket-created-notification.md.
   cancelled or archived Event's, or one over (only a published Event that
   is not over is told of).
 - Member: `POST /v1/notifications` (inbox and e-mail); guest:
-  `POST /v1/mail_tasks/single`. Key
+  `POST /v1/mail_tasks/single`, both under the key
   `core:event.ticket-cancelled:<ticketId>:q<qrVersion>`: a Ticket restored
   and cancelled again (a new QR version) is told again.
 - Variables, every one always (SkyNotify renders with `missingkey=error`):

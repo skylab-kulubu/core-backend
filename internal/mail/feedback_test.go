@@ -54,7 +54,7 @@ func TestSkyNotifyFeedbackPostsItemsAsAList(t *testing.T) {
 // the template's type (SkyNotify sends it by e-mail and to the inbox):
 // the member's subject with the address core read, the same variables and
 // EventId for the inbox link, under the caller's Idempotency-Key. A guest,
-// who has no subject, still gets the template by address.
+// who has no subject, still gets the template by address, under the key too.
 func TestSkyNotifyFeedbackNotifiesAMember(t *testing.T) {
 	t.Parallel()
 	type call struct {
@@ -107,7 +107,7 @@ func TestSkyNotifyFeedbackNotifiesAMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = <-calls
-	if got.path != "/v1/mail_tasks/single" || got.body["template_key"] != "core.feedback-reminder" || got.body["recipient_email"] != "guest@example.test" {
+	if got.path != "/v1/mail_tasks/single" || got.key != "core:feedback:k2" || got.body["template_key"] != "core.feedback-reminder" || got.body["recipient_email"] != "guest@example.test" {
 		t.Fatalf("guest call %+v", got)
 	}
 	if vars, _ := got.body["body_variables"].(map[string]any); vars["EventId"] != eventID.String() {

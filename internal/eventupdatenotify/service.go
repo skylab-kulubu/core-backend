@@ -165,31 +165,30 @@ func NewService(config Config) (*Service, error) {
 // time and place are back to what they were). Expired: tried for
 // GiveUpAfter. Retried: tried again later. The rest are holders: Sent,
 // Skipped (no one to write to: an erased or disabled account, a guest
-// without an address), Rejected (SkyNotify refused the request itself) and
-// Uncertain (a guest's mail went out and no answer came; it is not tried
-// again, so the guest is not mailed twice).
+// without an address) and Rejected (SkyNotify refused the request itself).
 type Report struct {
 	Changes, Dropped, Expired, Retried int
-	Sent, Skipped, Rejected, Uncertain int
+	Sent, Skipped, Rejected            int
 }
 
 func (r Report) any() bool {
-	return r.Changes+r.Dropped+r.Expired+r.Retried+r.Sent+r.Skipped+r.Rejected+r.Uncertain > 0
+	return r.Changes+r.Dropped+r.Expired+r.Retried+r.Sent+r.Skipped+r.Rejected > 0
 }
 
 // IdempotencyKey is the key of one holder's Notification of a queued change:
-// the type, the row and the person, the same on every try.
-func IdempotencyKey(id, sub uuid.UUID) string {
-	return idempotencyKey(mail.EventUpdatedType, id, sub)
+// the type, the row and holder, the same on every try. holder is a member's
+// subject, or a guest's Ticket (recipient.keyID).
+func IdempotencyKey(id, holder uuid.UUID) string {
+	return idempotencyKey(mail.EventUpdatedType, id, holder)
 }
 
 // ChangedIdempotencyKey is IdempotencyKey of an event.changed Notification.
-func ChangedIdempotencyKey(id, sub uuid.UUID) string {
-	return idempotencyKey(mail.EventChangedType, id, sub)
+func ChangedIdempotencyKey(id, holder uuid.UUID) string {
+	return idempotencyKey(mail.EventChangedType, id, holder)
 }
 
-func idempotencyKey(typ string, id, sub uuid.UUID) string {
-	return "core:" + typ + ":" + id.String() + ":" + sub.String() + ":" + keyVersion
+func idempotencyKey(typ string, id, holder uuid.UUID) string {
+	return "core:" + typ + ":" + id.String() + ":" + holder.String() + ":" + keyVersion
 }
 
 // Pass sends the due Notifications until none is due (or maxRows).
@@ -278,11 +277,9 @@ func (s *Service) deliver(ctx context.Context, claimed Queued, report *Report) e
 			}
 		}
 		sends++
-		err := send(ctx, key(claimed.ID, r.holder.Sub), r.holder, s.withTicket(vars, r), source, expires)
+		err := send(ctx, key(claimed.ID, r.keyID()), r.holder, s.withTicket(vars, r), source, expires)
 		var refused *mail.SendError
 		switch {
-		case errors.Is(err, mail.ErrMaybeDelivered):
-			report.Uncertain++
 		case errors.As(err, &refused) && refused.Permanent():
 			// SkyNotify refuses this body itself (400, 422): the same body
 			// would be refused again.
@@ -291,9 +288,8 @@ func (s *Service) deliver(ctx context.Context, claimed Queued, report *Report) e
 			continue
 		case err != nil:
 			return err
-		default:
-			report.Sent++
 		}
+		report.Sent++
 		for _, id := range r.tickets {
 			if err := s.config.Queue.RecordSend(ctx, claimed.ID, id); err != nil {
 				return err
@@ -402,6 +398,15 @@ type recipient struct {
 	// one with an access key, a registered holder's own before a guest
 	// Ticket under their address.
 	link *ticket.Ticket
+}
+
+// keyID names the holder in the Idempotency-Key: a member's subject, or the
+// guest's first Ticket, never the address. Two guests hold two Tickets.
+func (r *recipient) keyID() uuid.UUID {
+	if r.holder.Sub != uuid.Nil {
+		return r.holder.Sub
+	}
+	return r.tickets[0]
 }
 
 // recipients are the Event's Ticket holders, one per person: a registered
@@ -575,8 +580,8 @@ func (s *Service) Run(ctx context.Context, logf func(string, ...any)) <-chan str
 			case err != nil && ctx.Err() == nil:
 				logf("event updated notification: queue: %v", err)
 			case report.any():
-				logf("event updated notification: %d changes done (%d dropped, %d given up), %d tried again later; %d sent, %d skipped, %d refused by SkyNotify, %d guest mails unanswered and not tried again",
-					report.Changes, report.Dropped, report.Expired, report.Retried, report.Sent, report.Skipped, report.Rejected, report.Uncertain)
+				logf("event updated notification: %d changes done (%d dropped, %d given up), %d tried again later; %d sent, %d skipped, %d refused by SkyNotify",
+					report.Changes, report.Dropped, report.Expired, report.Retried, report.Sent, report.Skipped, report.Rejected)
 			}
 			select {
 			case <-ctx.Done():

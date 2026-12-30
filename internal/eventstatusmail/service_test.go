@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -38,6 +39,8 @@ type fakeMail struct {
 	off    map[mail.EventStatusKind]bool
 	fail   map[string]error
 	sent   []sent
+	// tried are the sends that failed.
+	tried []sent
 }
 
 func (m *fakeMail) EventStatusConfigured(kind mail.EventStatusKind) bool { return !m.off[kind] }
@@ -46,6 +49,7 @@ func (m *fakeMail) EventStatus(_ context.Context, kind mail.EventStatusKind, key
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.fail[to.Email]; err != nil {
+		m.tried = append(m.tried, sent{kind: kind, key: key, to: to.Email})
 		return err
 	}
 	m.sent = append(m.sent, sent{kind, key, to.Sub, to.Email, to.FullName, eventID, vars, expiresAt})
@@ -234,6 +238,47 @@ func TestFailedSendIsRetriedForTheOthersOnly(t *testing.T) {
 	// Each once, whichever the first pass reached before its failure.
 	if !slices.Equal(got, []string{"ada@example.com", "grace@example.com"}) {
 		t.Fatalf("sent to %v", got)
+	}
+}
+
+// A guest's mail that got no answer is tried again under the same key, made
+// of the guest's Ticket; two guests never share one.
+func TestAnUnansweredGuestMailIsTriedAgainUnderItsKey(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.guest(t, "ada@example.com", "Ada")
+	e.guest(t, "grace@example.com", "Grace")
+	e.mail.fail["ada@example.com"] = &mail.SendError{}
+	e.mail.fail["grace@example.com"] = &mail.SendError{}
+	if _, err := e.svc.Cancel(t.Context(), e.leader, e.ev.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	if report := e.pass(t); report.Retried != 1 {
+		t.Fatalf("first pass %+v", report)
+	}
+	clear(e.mail.fail)
+	e.shift += time.Hour
+	if report := e.pass(t); report.Sent != 2 || report.Mails != 1 {
+		t.Fatalf("after the backoff %+v", report)
+	}
+	tickets, err := e.tickets.ListByEvent(t.Context(), e.ev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := e.events.StatusMails(e.ev.ID)[0]
+	want := map[string]string{}
+	for _, tk := range tickets {
+		want[tk.GuestEmail] = eventstatusmail.IdempotencyKey(mail.EventStatusCancelled, row.ID, tk.ID)
+	}
+	got := map[string]string{}
+	for _, s := range append(e.mail.tried, e.mail.sent...) {
+		if before, ok := got[s.to]; ok && before != s.key {
+			t.Fatalf("%s: key %s, then %s", s.to, before, s.key)
+		}
+		got[s.to] = s.key
+	}
+	if len(got) != 2 || !maps.Equal(got, want) || want["ada@example.com"] == want["grace@example.com"] {
+		t.Fatalf("keys %v, want %v", got, want)
 	}
 }
 

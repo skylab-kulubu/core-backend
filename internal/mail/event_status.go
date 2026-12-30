@@ -59,7 +59,7 @@ type EventStatusRecipient struct {
 // template's type under idempotencyKey, so it lands in their inbox too;
 // EventId fills the inbox item's link, and the item goes at expiresAt. A
 // guest's mail, and every mail while it is off, is the template by address
-// (/v1/mail_tasks/single, which reads no key).
+// (/v1/mail_tasks/single), under idempotencyKey too.
 func (s *SkyNotify) EventStatus(ctx context.Context, kind EventStatusKind, idempotencyKey string, to EventStatusRecipient, eventID uuid.UUID, vars map[string]string, expiresAt *time.Time) error {
 	key := s.EventStatusTemplateKey(kind)
 	if key == "" || s.noBaseURL() {
@@ -79,13 +79,5 @@ func (s *SkyNotify) EventStatus(ctx context.Context, kind EventStatusKind, idemp
 			ExpiresAt:  expiresAt,
 		})
 	}
-	token, err := s.Tokens.Token(ctx)
-	if err != nil || token == "" {
-		return &SendError{}
-	}
-	status := s.post(ctx, "event_"+string(kind), token, template{key: key}.task(to.Email, to.FullName, vars))
-	if succeeded(status) {
-		return nil
-	}
-	return &SendError{Status: status}
+	return s.postByAddress(ctx, "event_"+string(kind), idempotencyKey, template{key: key}.task(to.Email, to.FullName, vars))
 }
