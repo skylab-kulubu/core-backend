@@ -22,7 +22,7 @@ func TestGroupWritesOverThePostgresAuditRecord(t *testing.T) {
 	ctx := context.Background()
 	f := auditTree()
 	production := func(f auditFixture) *fiber.App {
-		return auditedAppWith(t, ykIdent(), f.dir, teamaudit.NewPostgres(pool), identity.Options{TeamCodes: teamcode.NewPostgresLedger(pool)})
+		return auditedAppWith(t, adminIdent(), f.dir, teamaudit.NewPostgres(pool), identity.Options{TeamCodes: teamcode.NewPostgresLedger(pool)})
 	}
 	app := production(f)
 	writes := auditWrites(f)
