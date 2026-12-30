@@ -204,7 +204,8 @@ rule's Session list and to individual Session writes.
 
 `POST /v1/events/{eventId}/mail-list` with no body synchronizes the full
 Event list. A request with a body creates a separate list for the selected
-Tickets. The existing titles and HTTP statuses stay the same.
+Tickets ([event-mail-list.md](event-mail-list.md)). The existing titles and
+HTTP statuses stay the same.
 
 | Status | `code` | Meaning |
 |---|---|---|

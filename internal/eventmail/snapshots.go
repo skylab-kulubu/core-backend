@@ -11,7 +11,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 )
 
-const SnapshotRetention = 7 * 24 * time.Hour
+// SnapshotRetention is how long a list of selected Tickets is kept: a day more
+// than the 30 days ahead SkyNotify lets a send be scheduled, since a send whose
+// list is gone goes to nobody.
+const SnapshotRetention = 31 * 24 * time.Hour
 
 const (
 	snapshotSweepTimeout  = 30 * time.Second
