@@ -51,7 +51,7 @@ func TestPostgresYTUProfile(t *testing.T) {
 	stale := stored
 	stale.University, stale.Faculty, stale.Department = "x", "y", "z"
 	stale.Linkedin = "https://www.linkedin.com/in/ada"
-	updated, err := store.UpdateProfile(ctx, stale)
+	updated, err := store.UpdateProfile(ctx, id, func(u *user.User) error { *u = stale; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

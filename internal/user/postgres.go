@@ -191,33 +191,47 @@ func (s *PostgresStore) Upsert(ctx context.Context, u User) (User, bool, error) 
 	return withStudentCardStatus(withLinkedPicture(u)), created, nil
 }
 
-func (s *PostgresStore) UpdateProfile(ctx context.Context, u User) (User, error) {
-	got, err := scanUser(s.pool.QueryRow(ctx, `
-		UPDATE users SET
-			first_name = $2,
-			last_name = $3,
-			linkedin = $4,
-			university = CASE WHEN ytu_linked THEN university ELSE $5 END,
-			faculty = CASE WHEN ytu_linked THEN faculty ELSE $6 END,
-			department = CASE WHEN ytu_linked THEN department ELSE $7 END,
-			phone = $8,
-			profile_picture_id = $9,
-			profile_picture_url = $10,
-			updated_at = now()
-		WHERE id = $1 AND account_state = 'active'
-		RETURNING `+userCols,
-		u.ID, u.FirstName, u.LastName, u.Linkedin, u.University, u.Faculty, u.Department, u.Phone,
-		u.ProfilePictureID, u.ProfilePictureURL,
-	))
-	if errors.Is(err, pgx.ErrNoRows) {
-		var state AccountState
-		stateErr := s.pool.QueryRow(ctx, `SELECT account_state FROM users WHERE id = $1`, u.ID).Scan(&state)
-		if stateErr == nil && state != AccountActive {
-			return User{}, ErrAccountBlocked
+func (s *PostgresStore) UpdateProfile(ctx context.Context, id uuid.UUID, edit func(*User) error) (User, error) {
+	var got User
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The lock an UPDATE takes: rows that reference the person are
+		// not held up by it.
+		u, err := scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1 FOR NO KEY UPDATE`, id))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
 		}
-		return User{}, ErrNotFound
+		if err != nil {
+			return err
+		}
+		if u.AccountState != AccountActive {
+			return ErrAccountBlocked
+		}
+		if err := edit(&u); err != nil {
+			return err
+		}
+		got, err = scanUser(tx.QueryRow(ctx, `
+			UPDATE users SET
+				first_name = $2,
+				last_name = $3,
+				linkedin = $4,
+				university = CASE WHEN ytu_linked THEN university ELSE $5 END,
+				faculty = CASE WHEN ytu_linked THEN faculty ELSE $6 END,
+				department = CASE WHEN ytu_linked THEN department ELSE $7 END,
+				phone = $8,
+				profile_picture_id = $9,
+				profile_picture_url = $10,
+				updated_at = now()
+			WHERE id = $1
+			RETURNING `+userCols,
+			id, u.FirstName, u.LastName, u.Linkedin, u.University, u.Faculty, u.Department, u.Phone,
+			u.ProfilePictureID, u.ProfilePictureURL,
+		))
+		return err
+	})
+	if err != nil {
+		return User{}, err
 	}
-	return got, err
+	return got, nil
 }
 
 func (s *PostgresStore) SetYTUProfile(ctx context.Context, id uuid.UUID, p ytu.Profile) (User, error) {

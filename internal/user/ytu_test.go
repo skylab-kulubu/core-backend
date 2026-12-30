@@ -174,7 +174,7 @@ func TestMemoryStore_ProfileWritesKeepTheYTUValues(t *testing.T) {
 	stale, _ := store.Get(ctx, id)
 	stale.University, stale.Faculty, stale.Department = "", "", ""
 	stale.Linkedin = "https://www.linkedin.com/in/ada"
-	got, err := store.UpdateProfile(ctx, stale)
+	got, err := store.UpdateProfile(ctx, id, func(u *User) error { *u = stale; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

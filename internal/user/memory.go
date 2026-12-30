@@ -180,15 +180,19 @@ func (s *MemoryStore) Upsert(_ context.Context, u User) (User, bool, error) {
 	return withStudentCardStatus(u), !existed, nil
 }
 
-func (s *MemoryStore) UpdateProfile(_ context.Context, u User) (User, error) {
+func (s *MemoryStore) UpdateProfile(_ context.Context, id uuid.UUID, edit func(*User) error) (User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	existing, ok := s.byID[u.ID]
+	existing, ok := s.byID[id]
 	if !ok {
 		return User{}, ErrNotFound
 	}
 	if existing.AccountState != AccountActive {
 		return User{}, ErrAccountBlocked
+	}
+	u := withStudentCardStatus(existing)
+	if err := edit(&u); err != nil {
+		return User{}, err
 	}
 	existing.FirstName = u.FirstName
 	existing.LastName = u.LastName
@@ -202,7 +206,7 @@ func (s *MemoryStore) UpdateProfile(_ context.Context, u User) (User, error) {
 	existing.ProfilePictureID = u.ProfilePictureID
 	existing.ProfilePictureURL = u.ProfilePictureURL
 	existing.UpdatedAt = time.Now().UTC()
-	s.byID[u.ID] = existing
+	s.byID[id] = existing
 	return withStudentCardStatus(existing), nil
 }
 

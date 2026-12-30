@@ -25,8 +25,10 @@ func TestService_ListDoorStaffNamesThemForWhoAssigns(t *testing.T) {
 	svc := ticket.NewService(ticket.NewMemoryStore(), events, authz.NewAuthorizer(authz.DefaultPolicy()), users)
 	named, erased, unknown := uuid.New(), uuid.New(), uuid.New()
 	seedUser(t, users, named)
-	if _, err := users.UpdateProfile(ctx, user.User{ID: named, Email: "ada@example.com", FirstName: "Ada", LastName: "Lovelace",
-		ProfilePictureURL: "profiles/ada.webp"}); err != nil {
+	if _, err := users.UpdateProfile(ctx, named, func(u *user.User) error {
+		u.FirstName, u.LastName, u.ProfilePictureURL = "Ada", "Lovelace", "profiles/ada.webp"
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := user.NewService(users).Ensure(ctx, erased, user.Profile{
