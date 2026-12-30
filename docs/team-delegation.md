@@ -24,11 +24,10 @@ caller's token.
   below for a Group they manage.
   It also turns on the Owner team inheritance below.
 
-Turn it on only after Privileged comes only from the fixed root paths ([authz-roles.md](authz-roles.md)) and the Team code check ([team-codes.md](team-codes.md)) are in production and the tree report
-([`team-structure-report`](team-structure-report.md)) shows no duplicate codes and no names with a `/` (security
-review of #227), and after the report's `-seed-retired` has written to
+Turn it on only after Privileged comes only from the fixed root paths ([authz-roles.md](authz-roles.md)) and the Team code check ([team-codes.md](team-codes.md)) are in place and the tree report
+([`team-structure-report`](team-structure-report.md)) shows no duplicate codes and no names with a `/`, and after the report's `-seed-retired` has written to
 `retired_team_codes` the codes the CMS's Teams and the sites' `TEAM_META`
-name without a Group (Forms stores none) (review of #227): core reads
+name without a Group (Forms stores none): core reads
 none of those systems, so a Sub-team code is checked against them only
 through that table ([team-codes.md](team-codes.md) rule 3). Read the report's (e) too: a
 protected `/UYELER` or area leaves every Team under it to Privileged, and
@@ -166,10 +165,8 @@ reason the 2026-10-12 exemption was taken back). Privileged roots and the
 Groups under them are no Team (`authz.TeamOf`), so no realm role opens
 them to a Leader.
 
-Production (Keycloak drift alarm, 2026-12-03) holds `USER` on `/UYELER`
-and top Teams' own names on them: with this rule they no longer shut every
-Team. The role cleanup still takes every Java-era realm role off the
-groups; until then a Team whose
+`USER` on `/UYELER` and a top Team's own name on it do not shut a Team. A
+Team whose
 chain holds one that protects stays Privileged's, and the report's (e)
 names it with the role. `authz.ClassifyRealmRole` answers `admin` for every
 realm role, for callers that name a role's class (the membership notice).
@@ -530,7 +527,7 @@ its code; a change is a `team.create`, `team.code` or `team.delete` row.
   name rule ([team-codes.md](team-codes.md)) and must be free everywhere;
   `LIDERLER`, `KOORDINATORLER` and every name that starts like them
   (`LIDERLER-ESKI`) are `422 reserved_name` here for everyone: a Leader
-  group is made only by naming a Leader (review of #227).
+  group is made only by naming a Leader.
   The display names (Turkish required, at most 80 characters each) are
   written as `display_name_tr`/`display_name_en` in the same Keycloak write.
   Answers `201` with the Group.

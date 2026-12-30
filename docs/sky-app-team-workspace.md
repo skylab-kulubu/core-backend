@@ -11,7 +11,7 @@ tests: `internal/httpx/workspace_sky_app_contract_test.go` and
 `internal/handlers/workspace_contract_test.go` ([below](#contract-tests)).
 
 Contents: [sign-in](#sign-in) · [conventions](#conventions) ·
-[showing the feature](#showing-the-feature) · [İşlerim](#işlerim) ·
+[showing the feature](#showing-the-feature) · [İşlerim](#islerim) ·
 [check-in](#check-in) · [the QR link](#the-qr-link) ·
 [absence notice](#absence-notice) · [tasks](#tasks) ·
 [upload and submit](#upload-and-submit) · [conversation](#conversation) ·
@@ -99,6 +99,8 @@ GET /v1/users/me/capabilities
   `GET /v1/users/me/work` therefore means "hide the feature", not an error.
 - `role` is `member`, `subteam_leader` or `leader`: the app is the member's
   view; managing (opening attendance, reviewing) stays in the panel.
+
+<a id="islerim"></a>
 
 ## İşlerim
 
@@ -210,12 +212,7 @@ so a scan is good for 30 to 60 seconds, then `422 code_expired`.
 
 Proposal for sky-app:
 
-Not live yet: production runs `TEAM_WORKSPACE=off` and the panel's
-`/my-work/check-in` page is not in production. The pilot will open with AIR
-LAB first; until then the sandbox is where this can be tried. What follows
-is how it will work.
-
-1. **In-app scanner** (will need nothing from anyone else): when the
+1. **In-app scanner** (needs nothing from anyone else): when the
    scanned text is an `https` URL whose host is `admin.yildizskylab.com`
    (or `sandbox-admin.…` in the sandbox build) and whose path is
    `/my-work/check-in`, take `code` (six digits), and send

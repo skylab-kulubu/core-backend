@@ -4,7 +4,7 @@ An Event keeps **one** Owner team (for example YK). Beside it, a list of **Co-or
 
 This page is the data, the routes, the decisions, and the lists, the copy, retention and the Team code check. Every decision on an Event, its Tickets, certificates, Competitions, competitors, door, mail list, feedback and dashboard reads the Co-organizers (see "Decisions" below).
 
-**`EVENT_CO_ORGANIZERS_WRITE`** (`on`/`off`, unset is `off`; any other value stops core at start): off, `PUT /v1/events/{id}/organizers` is `403 co_organizers_disabled` for everyone and `canManage` is `false`; `GET` still answers. It stays off until the decisions, the Team audit record and the mails ship with it, so no list changes without its record; in particular it is not turned on before every Event decision outside `internal/event` reads the Co-organizers.
+**`EVENT_CO_ORGANIZERS_WRITE`** (`on`/`off`, unset is `off`; any other value stops core at start): off, `PUT /v1/events/{id}/organizers` is `403 co_organizers_disabled` for everyone and `canManage` is `false`; `GET` still answers.
 
 ## The rule
 

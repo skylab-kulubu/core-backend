@@ -1,7 +1,7 @@
 # The door's mails
 
 SkyNotify templates `event.attendance-welcome`, `event.attendance-recorded`
-(skynotify-frontend, seeded in production 2026-11-24) and
+(skynotify-frontend) and
 `event.attendance-day-summary`.
 
 A Ticket's holder hears from the door:
@@ -228,27 +228,15 @@ not count).
 A scan an offline door sends later queues these mails only when it was
 taken less than an hour before it reached core ([offline-door.md](offline-door.md#mails)).
 
-## Turning it on
+## Turning it off
 
-1. Core with this release (`ATTENDANCE_MAIL` stays off).
-2. The welcome template's seed with `AttendeeNoteParts` (skynotify-frontend
-   #186); the templates and types themselves are in production since
-   2026-11-24.
-3. `ATTENDANCE_MAIL=on`.
-4. Rollback: `ATTENDANCE_MAIL=off` (waiting rows stay and are not sent while
-   off; they expire after a day). Rolling the migration back drops the queue
-   and the two switches.
+- `ATTENDANCE_MAIL=off`: waiting rows stay and are not sent while off; they
+  expire after a day. Rolling the migration back drops the queue and the two
+  switches.
+- `ATTENDANCE_SUMMARY_MAIL=off`: the summary's waiting rows are dropped.
+  Rolling the migrations back drops the summary's rows and the Event's
+  switch; the other two mails stay.
 
-The day's summary, on its own:
-
-1. Core with migrations `20261223170000`–`20261223172000`.
-2. The type `event.attendance-day-summary` and its template in SkyNotify
-   (skynotify-frontend's seed). Without them its sends are tried again for a
-   day, then given up.
-3. `ATTENDANCE_SUMMARY_MAIL=on`, with `ATTENDANCE_MAIL=on`. The startup log
-   names the summary's type and its delay. Only days due from then on are told,
-   so the deploy must not fall half an hour (the delay) after any Event's last
-   Session of the day: a day due just before core starts is never told.
-4. Rollback: `ATTENDANCE_SUMMARY_MAIL=off` (rows waiting are dropped). Rolling
-   the migrations back drops the summary's rows and the Event's switch; the
-   other two mails stay.
+On, both need their types and templates in SkyNotify (skynotify-frontend's
+seed); the summary also needs `ATTENDANCE_MAIL=on`. Only days due after the
+summary was turned on are told; a restart or a release does not skip a day.
