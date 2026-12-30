@@ -450,26 +450,47 @@ func TestPostgresArchivePurgeKeepsTheClaimOfAnErasureCutShort(t *testing.T) {
 	}
 }
 
-// Club content a purge has claimed is being deleted: account erasure does not
-// rewrite its object's metadata, which could put the object back, and the
-// purge finishes it.
-func TestPostgresAccountErasureLeavesTheObjectOfAClaimedMediaAlone(t *testing.T) {
+// purgedDuringRewrite is storage whose metadata rewrite, a copy of the object
+// onto itself, overlaps a purge: the object is read before the purge deletes
+// it and written after.
+type purgedDuringRewrite struct {
+	media.Buckets
+	public *media.MemoryBlob
+	purge  func()
+}
+
+func (b purgedDuringRewrite) SetMetadata(ctx context.Context, key string, meta media.BlobMetadata) error {
+	data, ok := b.public.Get(key)
+	if !ok {
+		return media.ErrNotFound
+	}
+	b.purge()
+	return b.public.Put(ctx, key, data, meta)
+}
+
+// Account erasure strips the name of club content while the archive purge
+// takes the same Media: the rewrite puts back an object the purge deleted
+// and recorded, and the erasure deletes it again.
+func TestPostgresAccountErasureLeavesNoObjectOfAMediaPurgedDuringItsRewrite(t *testing.T) {
 	p := newErasedPerson(t)
 	ctx := context.Background()
 	p.anonymize(t)
-	if _, err := p.pool.Exec(ctx, `UPDATE media SET deleted_at = now() - interval '31 days', blob_purge_started_at = now() WHERE id = $1`, p.poster.ID); err != nil {
+	if _, err := p.pool.Exec(ctx, `UPDATE media SET deleted_at = now() - interval '31 days' WHERE id = $1`, p.poster.ID); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := p.blobs.Metadata(p.poster.Key)
-	p.eraseProfileMedia(t, p.buckets())
-	if after, ok := p.blobs.Metadata(p.poster.Key); !ok || after != before {
-		t.Fatalf("the claimed object's metadata was rewritten: %+v, was %+v", after, before)
-	}
-	if _, err := media.PurgeDeleted(ctx, p.store, p.buckets(), time.Now().UTC(), media.DefaultBlobRecoveryWindow, 25); err != nil {
-		t.Fatal(err)
+	purges := 0
+	p.eraseProfileMedia(t, purgedDuringRewrite{Buckets: p.buckets(), public: p.blobs, purge: func() {
+		purges++
+		report, err := media.PurgeDeleted(ctx, p.store, p.buckets(), time.Now().UTC(), media.DefaultBlobRecoveryWindow, 25)
+		if err != nil || report.Purged != 1 {
+			t.Errorf("the archive purge %+v, err %v", report, err)
+		}
+	}})
+	if purges != 1 {
+		t.Fatalf("%d rewrites, want the poster's alone", purges)
 	}
 	if !p.gone(t, p.poster) {
-		t.Fatal("the claimed Media was not purged")
+		t.Fatal("the rewrite left an object of a purged Media")
 	}
 }
 

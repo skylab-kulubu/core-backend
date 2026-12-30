@@ -944,9 +944,10 @@ func (b *brokenDeleteNamingKey) Delete(ctx context.Context, key string) error {
 }
 
 // Club content another purge has claimed (its archive window is over) keeps
-// that claim: the erasure leaves its object, which is being deleted, as it is
-// and lets its record go, and the archive purge finishes what it started. The
-// file name the object downloads under goes with the object.
+// that claim, but not the person's name until that purge is done: the erasure
+// deletes the object, which downloads under it. While object storage refuses
+// that, the erasure is not complete and is tried again. The archive purge
+// then finds the object gone and finishes what it started.
 func TestEraseProfileMediaLeavesAnotherPurgesClaimOnClubContent(t *testing.T) {
 	f := newRecordsFixture(t)
 	ctx := context.Background()
@@ -964,30 +965,44 @@ func TestEraseProfileMediaLeavesAnotherPurgesClaimOnClubContent(t *testing.T) {
 	if _, err := f.pool.Exec(ctx, `UPDATE media SET deleted_at = $2, blob_purge_started_at = $2 WHERE id = $1`, poster.ID, claimedAt); err != nil {
 		t.Fatal(err)
 	}
-	worker := f.requestDeletion(t, media.NewImmediateBlobEraser(f.media, f.buckets))
+	claimKept := func() {
+		t.Helper()
+		stored, err := f.media.GetIncludingDeleted(ctx, poster.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.BlobPurgeStartedAt == nil || !stored.BlobPurgeStartedAt.Equal(claimedAt) || stored.BlobPurgedAt != nil {
+			t.Fatalf("the archive purge's claim became %v, purged %v; want %v and not purged", stored.BlobPurgeStartedAt, stored.BlobPurgedAt, claimedAt)
+		}
+	}
+	storage := &brokenDelete{Buckets: f.buckets, key: poster.Key}
+	worker := f.requestDeletion(t, media.NewImmediateBlobEraser(f.media, storage))
 
+	if worked, err := worker.RunOnce(ctx); !worked || !errors.Is(err, media.ErrRecordedMediaNotErased) || f.completed(t) {
+		t.Fatalf("with storage down: worked=%v err=%v completed=%v", worked, err, f.completed(t))
+	}
+	if got := f.recorded(t); !slices.Equal(got, []uuid.UUID{poster.ID}) {
+		t.Fatalf("records %v, want the poster kept for a retry", got)
+	}
+	claimKept()
+
+	storage.key = ""
+	if _, next := f.attempts(t); next.After(f.now) {
+		f.now = next
+	}
 	if worked, err := worker.RunOnce(ctx); !worked || err != nil || !f.completed(t) {
-		t.Fatalf("worked=%v err=%v completed=%v", worked, err, f.completed(t))
+		t.Fatalf("retry: worked=%v err=%v completed=%v", worked, err, f.completed(t))
 	}
-	stored, err := f.media.GetIncludingDeleted(ctx, poster.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored.BlobPurgeStartedAt == nil || !stored.BlobPurgeStartedAt.Equal(claimedAt) {
-		t.Fatalf("the archive purge's claim became %v, want %v kept", stored.BlobPurgeStartedAt, claimedAt)
-	}
-	if stored.Name != "" {
-		t.Fatalf("the claimed poster's record keeps the name %q", stored.Name)
-	}
-	if meta, _ := f.public.Metadata(poster.Key); meta != media.ServingMetadata(poster.Type, poster.Name) {
-		t.Fatalf("the claimed poster's object was rewritten: %+v", meta)
+	if meta, there := f.public.Metadata(poster.Key); there {
+		t.Fatalf("the claimed poster is still served, with disposition %q", meta.ContentDisposition)
 	}
 	if got := f.recorded(t); len(got) != 0 {
 		t.Fatalf("records %v left", got)
 	}
+	claimKept()
 
 	report, err := media.PurgeDeleted(ctx, f.media, f.buckets, time.Now().UTC(), 0, 25)
-	if _, there := f.public.Get(poster.Key); err != nil || report.Purged != 1 || there {
-		t.Fatalf("the archive purge %+v, err %v, object there %v", report, err, there)
+	if err != nil || report.Purged != 1 || report.Failed != 0 || !f.purged(t, poster) {
+		t.Fatalf("the archive purge %+v, err %v, purged %v", report, err, f.purged(t, poster))
 	}
 }

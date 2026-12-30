@@ -3822,8 +3822,11 @@ No new saga step does this; the two existing ones do:
    A rerun gets only what is left; a Media purged another way meanwhile only
    loses its record. Club content the archive or expiry purge has already
    claimed keeps that claim untouched (it guards an object that may be half
-   deleted): the erasure only rewrites its metadata, lets its record go, and
-   the other purge finishes. The serving-policy backfill, which may have read
+   deleted). If its object downloads under the person's file name, the erasure
+   deletes the object itself instead of rewriting its metadata, which could put
+   a deleted object back: the name goes at once, and a deletion that fails
+   keeps the record for a retry. The other purge then finds nothing left to
+   delete and records it. The serving-policy backfill, which may have read
    an upload's file name before the erasure, reads the Media again after each
    metadata write and writes once more if the name changed, so it never
    brings an erased name back. Every upload is tried even when another fails. A pass

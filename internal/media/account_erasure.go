@@ -278,18 +278,33 @@ func (e *ImmediateBlobEraser) eraseUpload(ctx context.Context, id uuid.UUID, at 
 // keepClub ends the erasure of club content: its public object is served
 // without the person's file name from now on (only a download names one;
 // the key never does), then its record goes. An object already gone needs
-// no new metadata, nor does one a purge has claimed: it is being deleted, and
-// rewriting it could put it back. Until the purge is done the object keeps the
-// file name it downloads under.
+// no new metadata.
+//
+// A Media a purge has claimed is being deleted, and rewriting its object
+// could put it back, with the name: its objects are deleted here instead, so
+// the name goes now whatever keeps the purge. The claim and the purge's
+// record stay the purge's own: it finds nothing left to delete and records
+// it. The Media is read again after a rewrite, for a purge that claimed it
+// meanwhile.
 func (e *ImmediateBlobEraser) keepClub(ctx context.Context, id uuid.UUID) error {
 	item, err := e.media.GetIncludingDeleted(ctx, id)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if err == nil && item.Visibility == VisibilityPublic && item.BlobPurgeStartedAt == nil && item.BlobPurgedAt == nil {
+	if err == nil && item.Visibility == VisibilityPublic && item.BlobPurgedAt == nil {
 		if meta := ServingMetadataFor(item.Purpose, item.Type, ""); meta.ContentDisposition != "" {
-			if err := e.blobs.SetMetadata(ctx, item.Key, meta); err != nil && !errors.Is(err, ErrNotFound) {
-				return fmt.Errorf("%w: %w", ErrRecordedMediaNotErased, errObjectStorage{request: "metadata rewrite", cause: err})
+			if item.BlobPurgeStartedAt == nil {
+				if err := e.blobs.SetMetadata(ctx, item.Key, meta); err != nil && !errors.Is(err, ErrNotFound) {
+					return fmt.Errorf("%w: %w", ErrRecordedMediaNotErased, errObjectStorage{request: "metadata rewrite", cause: err})
+				}
+				if item, err = e.media.GetIncludingDeleted(ctx, id); err != nil {
+					return err
+				}
+			}
+			if item.BlobPurgeStartedAt != nil {
+				if err := purgeMediaObjects(id, item.Key, e.deleteObject(ctx)); err != nil {
+					return fmt.Errorf("%w: %w", ErrRecordedMediaNotErased, err)
+				}
 			}
 		}
 	}
