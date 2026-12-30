@@ -13,7 +13,10 @@ nobody else sees it. A person added is told
 `assignable-users` also finds people of the club directory (Keycloak) core
 has no account row for: they never signed in here. Creating the Event, or
 adding them with `PATCH`, opens their row from the directory first, as
-adding a participant does (`POST /v1/events/{eventId}/applications/users/{userId}`).
+adding a participant does (`POST /v1/events/{eventId}/applications/users/{userId}`),
+and only for a caller who may assign the door staff. An update opens it
+before it reads the Event it writes, so a slow directory never undoes what
+someone else saved meanwhile.
 
 A new person with no active account (none in the directory either, being
 erased, or erased) refuses the whole write: `400 door_staff_invalid` with

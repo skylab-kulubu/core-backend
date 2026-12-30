@@ -517,13 +517,17 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 			in.FeedbackFormAlias, in.FeedbackAutoSend = existing.FeedbackFormAlias, existing.FeedbackAutoSend
 		}
 		return in, nil
-	}, true)
+	}, in.DoorStaffIDs, true)
 }
 
 // update writes the Event build makes of the stored one, once p may edit
-// it. syncForms re-binds the Event's form short links after the write.
-func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, build func(existing Event) (Event, error), syncForms bool) (_ Event, err error) {
+// it. doorStaff is the door staff the caller asks for, nil when they name
+// none: new people's accounts are opened first (openNewDoorStaff). syncForms re-binds the Event's form short links after the write.
+func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, build func(existing Event) (Event, error), doorStaff []uuid.UUID, syncForms bool) (_ Event, err error) {
 	defer func() { err = s.shownTo(ctx, &p, err) }()
+	if err := s.openNewDoorStaff(ctx, p, id, doorStaff); err != nil {
+		return Event{}, err
+	}
 	existing, err := s.store.Get(ctx, id)
 	if err != nil {
 		return Event{}, err
@@ -627,10 +631,6 @@ func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, b
 				}
 			}
 		}
-	}
-	// Last: what opens an account is a change every other check let through.
-	if err := s.openDoorStaff(ctx, in.DoorStaffIDs, existing.DoorStaffIDs); err != nil {
-		return Event{}, err
 	}
 	updated, err := s.store.Update(ctx, in)
 	if err == nil && syncForms {

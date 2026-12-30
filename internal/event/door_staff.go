@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
+
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
 // DoorStaffInactivePerson is the reason of door_staff_invalid: the person
@@ -50,6 +52,29 @@ func (s *service) openDoorStaff(ctx context.Context, ids, kept []uuid.UUID) erro
 		}
 	}
 	return nil
+}
+
+// openNewDoorStaff opens the accounts an update of the Event needs, before
+// the update reads the Event: it writes back the whole Event it read, so a
+// slow directory in between would undo what someone else saved meanwhile. It
+// reads the Event itself, for the people already on the list and for p's
+// right: who may not edit it or assign its door staff opens nobody's account,
+// and update answers them. Someone taken off the list in between is still
+// refused by the database, by name.
+func (s *service) openNewDoorStaff(ctx context.Context, p authz.Principal, id uuid.UUID, ids []uuid.UUID) error {
+	if s.openAccount == nil || len(ids) == 0 {
+		return nil
+	}
+	e, err := s.store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if s.hidden(p, e) != nil ||
+		!s.authz.Allow(p, s.eventResource(e, authz.TypeEvent), authz.Update) ||
+		!s.authz.Allow(p, s.eventResource(e, authz.TypeEvent), authz.Assign) {
+		return nil
+	}
+	return s.openDoorStaff(ctx, ids, e.DoorStaffIDs)
 }
 
 // addedDoorStaff are the people of ids not in kept, each once; the zero id
