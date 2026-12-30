@@ -107,7 +107,10 @@ non-empty `sub`. A Ticket QR is one (a Go test mirrors the rule).
 
 `{"query": …}` tries the Ticket's **code** first, read as a person types or
 says it (`k7m2 qx9f`, `K7M2-QX9F` and `K7M2QX9F` are one code; `O` is `0`,
-`I` and `L` are `1`), then the name and the e-mail as before. A code no
+`I` and `L` are `1`), then the name and the e-mail. The name is read with
+the Turkish letters folded (`ayse yilmaz` is `Ayşe Yılmaz`), as in the
+[people search](user-accounts.md#the-people-search); an e-mail is read as it is written. A
+name two people share is `409`: the desk picks one of them. A code no
 Ticket of the Event has falls through to them. `GET
 /v1/events/{id}/door-attendees?q=` finds the Ticket of a code alone. A code
 is not a credential: it never writes a check-in by itself, only staff at the

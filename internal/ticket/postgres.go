@@ -306,6 +306,9 @@ func (s *PostgresStore) withCheckIns(ctx context.Context, tickets []Ticket) ([]T
 	return tickets, rows.Err()
 }
 
+// SearchDoorTickets matches the name with the Turkish letters folded
+// (core_name_fold, user.FoldName in Postgres), and the e-mail as it is
+// written. A query that folds to nothing matches no name.
 func (s *PostgresStore) SearchDoorTickets(
 	ctx context.Context,
 	eventID uuid.UUID,
@@ -324,11 +327,11 @@ func (s *PostgresStore) SearchDoorTickets(
 		WHERE t.event_id = $1
 		  AND (t.ticket_type = 'GUEST' OR u.id IS NOT NULL)
 		  AND CASE WHEN $3 THEN (
-			lower(trim(`+doorNameSQL+`)) = lower(trim($2))
+			core_name_fold(trim(`+doorNameSQL+`)) = NULLIF(core_name_fold(trim($2)), '')
 			OR lower(trim(`+doorEmailSQL+`)) = lower(trim($2))
 			OR t.owner_id::text = trim($2)
 		  ) ELSE (
-			lower(`+doorNameSQL+`) LIKE '%' || lower(trim($2)) || '%'
+			strpos(core_name_fold(`+doorNameSQL+`), NULLIF(core_name_fold(trim($2)), '')) > 0
 			OR lower(`+doorEmailSQL+`) LIKE '%' || lower(trim($2)) || '%'
 			OR t.owner_id::text LIKE '%' || trim($2) || '%'
 		  ) END
