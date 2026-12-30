@@ -48,7 +48,7 @@ func TestNewsClickOf(t *testing.T) {
 type newsPages map[string]uuid.UUID
 
 func (p newsPages) NewsAt(_ context.Context, address string) (*uuid.UUID, error) {
-	if address == "https://unreadable" {
+	if address == "https://unreadable.test" {
 		return nil, errors.New("no database")
 	}
 	path, _, _ := strings.Cut(address, "?")
@@ -86,7 +86,7 @@ func TestLinkIsBoundToItsNews(t *testing.T) {
 	bound(link, err, &second)
 	link, err = svc.Update(ctx, owner, link.ID, "https://site.example.test/uc", "")
 	bound(link, err, nil)
-	if _, err := svc.Create(ctx, owner, "https://unreadable", ""); err == nil {
+	if _, err := svc.Create(ctx, owner, "https://unreadable.test", ""); err == nil {
 		t.Fatal("made a link without knowing its News")
 	}
 	plain, err := formLinkService().Create(ctx, owner, "https://site.example.test/bir", "")

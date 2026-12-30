@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -168,9 +169,12 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, t
 		return URL{}, ErrManaged
 	}
 	if target != "" {
-		target, err = normalizeTarget(target)
-		if err != nil {
-			return URL{}, err
+		// A rename sends the target it already has: a link made before targets
+		// were checked keeps its own.
+		if target != existing.URL {
+			if target, err = normalizeTarget(target); err != nil {
+				return URL{}, err
+			}
 		}
 		existing.URL = target
 		if existing.PageNewsID, err = s.newsAt(ctx, target); err != nil {
@@ -294,15 +298,37 @@ func reservedAlias(alias string) bool {
 	return false
 }
 
+var schemePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+
+// normalizeTarget is the web address a link goes to: as it was written, with
+// https:// in front when it names no scheme. A code printed for "etkinlik
+// formu" or mailto:… would open nothing, so only an http(s) address with a
+// host is taken: a name with a dot in it, an address, or localhost (a
+// developer's own Forms).
 func normalizeTarget(raw string) (string, error) {
-	u := strings.TrimSpace(raw)
-	if u == "" {
+	target := strings.TrimSpace(raw)
+	if target == "" {
 		return "", &InvalidError{Reason: ReasonURLRequired}
 	}
-	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
-		u = "https://" + u
+	scheme := schemePattern.FindString(target)
+	if scheme == "" {
+		target = "https://" + target
+	} else {
+		target = strings.ToLower(scheme) + target[len(scheme):]
 	}
-	return u, nil
+	u, err := url.Parse(target)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !linkHost(u.Hostname()) {
+		return "", &InvalidError{Reason: ReasonURLInvalid}
+	}
+	// "ad@site.com" and "mailto:ad@site.com" read as a user at a host.
+	if scheme == "" && u.User != nil {
+		return "", &InvalidError{Reason: ReasonURLInvalid}
+	}
+	return target, nil
+}
+
+func linkHost(host string) bool {
+	return strings.Contains(strings.Trim(host, "."), ".") || strings.Contains(host, ":") || strings.EqualFold(host, "localhost")
 }
 
 func randomAlias() (string, error) {

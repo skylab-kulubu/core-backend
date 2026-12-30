@@ -80,6 +80,7 @@ func TestShortLinkRequestsSayWhatToFix(t *testing.T) {
 		{"POST", "/v1/urls", `{`, 400, "invalid_body", "", ""},
 		{"POST", "/v1/urls", taken, 409, "slug_taken", "", ""},
 		{"POST", "/v1/urls", `{"alias":"bos"}`, 400, "short_url_invalid", "reason", "url_required"},
+		{"POST", "/v1/urls", `{"url":"etkinlik formu"}`, 400, "short_url_invalid", "reason", "url_invalid"},
 		{"POST", "/v1/urls", `{"url":"https://example.com","alias":"api"}`, 400, "short_url_invalid", "reason", "alias_reserved"},
 		{"POST", "/v1/urls", `{"url":"https://example.com","alias":"a b"}`, 400, "short_url_invalid", "reason", "alias_invalid"},
 		{"PATCH", "/v1/urls/bad", `{}`, 400, "invalid_id", "param", "id"},

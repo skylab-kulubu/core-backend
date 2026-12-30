@@ -91,9 +91,9 @@ func TestShortLinkMissShowsABrowserAPage(t *testing.T) {
 	}{
 		{path: "/v1/go/missing", status: fiber.StatusNotFound, title: "Bu sayfa yok"},
 		{path: "/v1/go/missing/ig", status: fiber.StatusNotFound, title: "Bu sayfa yok"},
-		{path: "/v1/go/club", status: fiber.StatusGone, title: "Bu bağlantının süresi doldu"},
-		{path: "/v1/go/kulup2", status: fiber.StatusGone, title: "Bu bağlantının süresi doldu"},
-		{path: "/v1/go/club/wa", status: fiber.StatusGone, title: "Bu bağlantının süresi doldu"},
+		{path: "/v1/go/club", status: fiber.StatusGone, title: "Bu bağlantı kapatıldı"},
+		{path: "/v1/go/kulup2", status: fiber.StatusGone, title: "Bu bağlantı kapatıldı"},
+		{path: "/v1/go/club/wa", status: fiber.StatusGone, title: "Bu bağlantı kapatıldı"},
 	} {
 		for _, accept := range []string{browserAccept, "text/html"} {
 			resp, body := shortLinkMiss(t, app, test.path, accept)
