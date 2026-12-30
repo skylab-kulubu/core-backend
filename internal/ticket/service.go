@@ -437,17 +437,25 @@ func (s *service) ListDoorEvents(ctx context.Context, p authz.Principal) ([]even
 	return out, nil
 }
 
-func valuesContainDoorQuery(values []string, query string) bool {
-	needle := normalizedDoorValue(query)
-	if needle == "" {
+// doorHolds reports whether query is part of the name, the Turkish letters
+// folded (user.FoldName), or of one of values as it is written.
+func doorHolds(name string, values []string, query string) bool {
+	return doorMatches(name, values, query, strings.Contains)
+}
+
+// doorIs is doorHolds for the whole of the name or of a value.
+func doorIs(name string, values []string, query string) bool {
+	return doorMatches(name, values, query, func(value, query string) bool { return value == query })
+}
+
+func doorMatches(name string, values []string, query string, match func(value, query string) bool) bool {
+	query = normalizedDoorValue(query)
+	folded := user.FoldName(query)
+	if folded == "" {
 		return false
 	}
-	for _, value := range values {
-		if strings.Contains(normalizedDoorValue(value), needle) {
-			return true
-		}
-	}
-	return false
+	return match(user.FoldName(normalizedDoorValue(name)), folded) ||
+		slices.ContainsFunc(values, func(value string) bool { return match(normalizedDoorValue(value), query) })
 }
 
 func (s *service) SearchDoorAttendees(
@@ -507,7 +515,7 @@ func (s *service) SearchDoorAttendees(
 				email = values[0]
 			}
 		}
-		if !found || !valuesContainDoorQuery(values, query) {
+		if !found || !doorHolds(name, values, query) {
 			continue
 		}
 		row := DoorAttendee{Name: name, Email: email}
@@ -522,8 +530,8 @@ func (s *service) SearchDoorAttendees(
 		directoryMatches := make(map[uuid.UUID]PersonSummary)
 		for _, person := range people {
 			summary, _ := s.personSummary(ctx, person, true)
-			_, values := summaryDoorIdentity(summary)
-			if valuesContainDoorQuery(values, query) {
+			name, values := summaryDoorIdentity(summary)
+			if doorHolds(name, values, query) {
 				directoryMatches[summary.ID] = summary
 			}
 		}
@@ -600,13 +608,13 @@ func (s *service) searchStoredDoorAttendees(
 		}
 		name, email := candidate.Name, candidate.Email
 		if candidate.Found {
-			if !valuesContainDoorQuery([]string{email, name, candidate.Ticket.OwnerID.String()}, query) {
+			if !doorHolds(name, []string{email, candidate.Ticket.OwnerID.String()}, query) {
 				continue
 			}
 		} else {
 			var values []string
 			name, values = summaryDoorIdentity(summary)
-			if !valuesContainDoorQuery(values, query) {
+			if !doorHolds(name, values, query) {
 				continue
 			}
 			email = summary.Email
@@ -2044,14 +2052,8 @@ func (s *service) findDoorTicket(ctx context.Context, ev event.Event, target Doo
 			continue
 		}
 		name, values, found := s.localDoorTicketIdentity(ctx, candidate)
-		if !found {
-			continue
-		}
-		for _, value := range values {
-			if normalizedDoorValue(value) == query {
-				matches = append(matches, match{ticket: candidate, name: name})
-				break
-			}
+		if found && doorIs(name, values, query) {
+			matches = append(matches, match{ticket: candidate, name: name})
 		}
 	}
 	if len(matches) == 0 && target.PersonID == nil && query != "" && s.directory != nil {
@@ -2059,12 +2061,9 @@ func (s *service) findDoorTicket(ctx context.Context, ev event.Event, target Doo
 		directoryMatches := make(map[uuid.UUID]PersonSummary)
 		for _, person := range people {
 			summary, _ := s.personSummary(ctx, person, true)
-			_, values := summaryDoorIdentity(summary)
-			for _, value := range values {
-				if normalizedDoorValue(value) == query {
-					directoryMatches[summary.ID] = summary
-					break
-				}
+			name, values := summaryDoorIdentity(summary)
+			if doorIs(name, values, query) {
+				directoryMatches[summary.ID] = summary
 			}
 		}
 		for _, candidate := range listed {
@@ -2111,13 +2110,10 @@ func (s *service) findStoredDoorTicket(
 			summary := PersonSummary{
 				ID: person.ID, Email: person.Email, FirstName: person.FirstName, LastName: person.LastName,
 			}
-			_, values := summaryDoorIdentity(summary)
-			for _, value := range values {
-				if normalizedDoorValue(value) == query {
-					summaries[summary.ID] = summary
-					ownerIDs = append(ownerIDs, summary.ID)
-					break
-				}
+			name, values := summaryDoorIdentity(summary)
+			if doorIs(name, values, query) {
+				summaries[summary.ID] = summary
+				ownerIDs = append(ownerIDs, summary.ID)
 			}
 		}
 		rows, err = store.DoorTicketsByOwners(ctx, ev.ID, ownerIDs)
@@ -2133,15 +2129,7 @@ func (s *service) findStoredDoorTicket(
 				continue
 			}
 			if rows[i].Found {
-				values := []string{rows[i].Email, rows[i].Name, rows[i].Ticket.OwnerID.String()}
-				matched := false
-				for _, value := range values {
-					if normalizedDoorValue(value) == query {
-						matched = true
-						break
-					}
-				}
-				if !matched {
+				if !doorIs(rows[i].Name, []string{rows[i].Email, rows[i].Ticket.OwnerID.String()}, query) {
 					rows[i].Ticket.ID = uuid.Nil
 				}
 			} else {
