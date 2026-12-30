@@ -7565,7 +7565,7 @@
                         "type": "string"
                     },
                     "autoFinalizeAt": {
-                        "description": "AutoFinalizeAt is when the attendance closes by itself: an hour after\nthe last live Session ends, while the rule issues, the Event's switch\nis on, it is published and not closed yet, and that time is within\nAutoFinalizeWindow (docs/certificate-rule.md). FinalizedSource is who\nclosed it, once closed: \"manual\" or \"auto\".",
+                        "description": "AutoFinalizeAt is when the attendance closes by itself: an hour after\nthe last live Session and the Event have ended, while the rule\nissues, the Event's switch is on, it is published and not closed yet,\nand that time is within AutoFinalizeWindow (docs/certificate-rule.md).\nFinalizedSource is who closed it, once closed: \"manual\" or \"auto\".",
                         "type": "string"
                     },
                     "belowCount": {
