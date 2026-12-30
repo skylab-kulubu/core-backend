@@ -152,6 +152,7 @@ when the request cannot be decoded. Copying also uses `invalid_id` with
 | 400 | `entry_mode_invalid` | Creation accepts the entry modes below. |
 | 400 | `event_dates_invalid` | `endDate` is before `startDate`. |
 | 400 | `copy_fields_required` | A copy needs a nonzero `id`, a nonblank `name` and a `startDate`. |
+| 400 | `door_staff_invalid` | On creation, `userId` names a door staff with no active account; `reason` is `inactive_person` ([door-staff.md](door-staff.md)). |
 
 ## Event edits and cancellation
 
@@ -169,6 +170,7 @@ without repeating the submitted value.
 | 400 | `event_dates_invalid` | | the edit changes a date and `endDate` would be before `startDate` |
 | 409 | `event_changed` | | other edits kept changing the Event while this one was being checked; nothing was written: read the Event again and send the edit again ([event-updates.md](event-updates.md#two-edits-at-once)) |
 | 400 | `cancel_reason_too_long` | `max`: 500 | `reason` on cancellation or `cancelReason` on edit exceeds 500 Unicode code points after trimming surrounding whitespace |
+| 400 | `door_staff_invalid` | `userId`, `reason`: `inactive_person` | a person new to `doorStaffIds` has no active account ([door-staff.md](door-staff.md)) |
 
 The fields that reject null with `field_not_nullable` are `ranked`,
 `registrationClosed`, `feedbackMode`, `feedbackAutoSend`,

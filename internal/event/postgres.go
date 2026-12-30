@@ -359,9 +359,6 @@ func (s *PostgresStore) Create(ctx context.Context, e Event) (Event, error) {
 		return Event{}, err
 	}
 	if err := s.replaceDoorStaff(ctx, tx, e.ID, e.DoorStaffIDs); err != nil {
-		if subjectlock.IsInactiveAccountReference(err) {
-			return Event{}, ErrForbidden
-		}
 		return Event{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -483,9 +480,6 @@ func (s *PostgresStore) Update(ctx context.Context, e Event) (Event, error) {
 		return Event{}, err
 	}
 	if err := s.replaceDoorStaff(ctx, tx, e.ID, e.DoorStaffIDs); err != nil {
-		if subjectlock.IsInactiveAccountReference(err) {
-			return Event{}, ErrForbidden
-		}
 		return Event{}, err
 	}
 	// A Co-organizer team that becomes the Owner team leaves the list.
@@ -825,44 +819,36 @@ func (s *PostgresStore) withGalleriesAndDoorStaff(ctx context.Context, events []
 	return people.Err()
 }
 
+// replaceDoorStaff makes ids the Event's door staff: who is not among them
+// goes, who is new is inserted and told. Who stays is not written again, so
+// the account guard (a BEFORE INSERT trigger) looks at the new ones alone and
+// a person whose account is being erased does not refuse the Event's other
+// changes. A new person with no active account is a *DoorStaffError.
 func (s *PostgresStore) replaceDoorStaff(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, ids []uuid.UUID) error {
-	rows, err := tx.Query(ctx, `DELETE FROM event_door_staff WHERE event_id = $1 RETURNING user_id`, eventID)
+	if ids == nil {
+		ids = []uuid.UUID{}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM event_door_staff WHERE event_id = $1 AND NOT (user_id = ANY($2::uuid[]))`, eventID, ids); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT user_id FROM event_door_staff WHERE event_id = $1`, eventID)
 	if err != nil {
 		return err
 	}
-	before, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	kept, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		return err
 	}
-	seen := map[uuid.UUID]struct{}{}
-	for _, id := range before {
-		seen[id] = struct{}{}
-	}
-	var added []uuid.UUID
-	for _, id := range ids {
-		if _, ok := seen[id]; !ok && id != uuid.Nil && !slices.Contains(added, id) {
-			added = append(added, id)
-		}
-	}
-	if err := s.queueDoorStaffMail(ctx, tx, eventID, added); err != nil {
-		return err
-	}
-	seen = map[uuid.UUID]struct{}{}
-	for _, id := range ids {
-		if id == uuid.Nil {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO event_door_staff (event_id, user_id) VALUES ($1, $2)
-		`, eventID, id); err != nil {
+	added := addedDoorStaff(ids, kept)
+	for _, id := range added {
+		if _, err := tx.Exec(ctx, `INSERT INTO event_door_staff (event_id, user_id) VALUES ($1, $2)`, eventID, id); err != nil {
+			if subjectlock.IsInactiveAccountReference(err) {
+				return &DoorStaffError{ID: id}
+			}
 			return err
 		}
 	}
-	return nil
+	return s.queueDoorStaffMail(ctx, tx, eventID, added)
 }
 
 func (s *PostgresStore) GetDay(ctx context.Context, id uuid.UUID) (Day, error) {

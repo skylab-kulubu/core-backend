@@ -2,7 +2,9 @@ package ticket_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,6 +155,11 @@ func TestDoorStaffStatsOnPostgres(t *testing.T) {
 	}
 	if own.Scope != ticket.DoorStatsSelf || own.Others != nil || len(own.Staff) != 1 || own.Staff[0].UserID != aID {
 		t.Fatalf("own %+v", own)
+	}
+	// Nobody's e-mail reaches a door staff, their own included: that is the
+	// list's (ListDoorStaff), for who may change it.
+	if raw, err := json.Marshal(own); err != nil || strings.Contains(string(raw), "@example.com") {
+		t.Fatalf("own carries an e-mail: %s %v", raw, err)
 	}
 	if _, err := svc.DoorStaffStats(ctx, otherMember, ev.ID); !errors.Is(err, ticket.ErrForbidden) {
 		t.Fatalf("other member: %v", err)

@@ -20614,6 +20614,10 @@
             },
             "ticket.DoorStaffMember": {
                 "properties": {
+                    "email": {
+                        "description": "Email is an active account's e-mail; none otherwise.",
+                        "type": "string"
+                    },
                     "id": {
                         "type": "string"
                     },
@@ -43470,7 +43474,7 @@
                 ]
             },
             "post": {
-                "description": "Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Hiç giriş yapmamış görevlinin core kaydı kulüp dizininden açılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "createEvent",
                 "requestBody": {
                     "content": {
@@ -43503,7 +43507,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz (invalid_body); ad ya da yer eksik (field_required; field), status (event_status_invalid), sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid) ya da entryMode (entry_mode_invalid) geçersiz; bitiş başlangıçtan önce (event_dates_invalid); yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Gövde geçersiz (invalid_body); ad ya da yer eksik (field_required; field), status (event_status_invalid), sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid) ya da entryMode (entry_mode_invalid) geçersiz; bitiş başlangıçtan önce (event_dates_invalid); yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol); yeni kapı görevlisinin etkin hesabı yok (door_staff_invalid: userId, reason inactive_person)"
                     },
                     "401": {
                         "content": {
@@ -43563,7 +43567,7 @@
                                 }
                             }
                         },
-                        "description": "Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
+                        "description": "Forms okunamadı (forms_unavailable) ya da yeni sahip ekip ya da kapı görevlisi denetlenemedi, Keycloak okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -46361,7 +46365,7 @@
         },
         "/events/{eventId}/door-staff": {
             "get": {
-                "description": "Etkinliğin kapı görevlileri, etkinlik yanıtındaki doorStaffIds ile aynı sırada (sıra kimliğe göredir, atanma sırası değil; ekranda ada göre sıralamak istemciye kalır): kimlik, ad soyad, hesap durumu ve profil fotoğrafının adresi (yoksa alan yok). E-posta ve hesabın başka alanı yok. Silinmekte olan ya da silinmiş hesap \"Silinmiş kullanıcı\" adıyla (status deletion_pending ya da deleted), fotoğrafsız döner; core'da kaydı olmayan kişinin adı boş. Okuyabilenler, etkinlik yanıtında doorStaffIds'i görenlerdir (viewer.can event.assignDoorStaff): sahip ekibin Liderleri, ADMIN ve YK. Başkasına 403; görülemeyen taslak 404. Kapı görevlilerini değiştirmek PATCH /v1/events/{id} doorStaffIds ile, eklenecek kişiyi bulmak GET /v1/events/{eventId}/assignable-users ile. Yanıt önbelleğe alınmaz.",
+                "description": "Etkinliğin kapı görevlileri, etkinlik yanıtındaki doorStaffIds ile aynı sırada (sıra kimliğe göredir, atanma sırası değil; ekranda ada göre sıralamak istemciye kalır): kimlik, ad soyad, e-posta (aynı adlı iki kişi ayırt edilsin diye), hesap durumu ve profil fotoğrafının adresi (yoksa alan yok). Hesabın başka alanı yok; kapı görevlisinin kendisi bu listeyi okuyamaz. Silinmekte olan ya da silinmiş hesap \"Silinmiş kullanıcı\" adıyla (status deletion_pending ya da deleted), e-postasız ve fotoğrafsız döner; core'da kaydı olmayan kişinin adı boş, e-postası yok. Okuyabilenler, etkinlik yanıtında doorStaffIds'i görenlerdir (viewer.can event.assignDoorStaff): sahip ekibin Liderleri, ADMIN ve YK. Başkasına 403; görülemeyen taslak 404. Kapı görevlilerini değiştirmek PATCH /v1/events/{id} doorStaffIds ile, eklenecek kişiyi bulmak GET /v1/events/{eventId}/assignable-users ile. Yanıt önbelleğe alınmaz.",
                 "operationId": "listEventDoorStaff",
                 "parameters": [
                     {
@@ -48150,7 +48154,7 @@
                 ]
             },
             "patch": {
-                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PUT /events/{id} ile aynı.",
+                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Eklenen ve hiç giriş yapmamış görevlinin core kaydı kulüp dizininden açılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PUT /events/{id} ile aynı.",
                 "operationId": "patchEvent",
                 "parameters": [
                     {
@@ -48195,7 +48199,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; bitiş başlangıçtan önce (event_dates_invalid); yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; bitiş başlangıçtan önce (event_dates_invalid); yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol); yeni kapı görevlisinin etkin hesabı yok (door_staff_invalid: userId, reason inactive_person)"
                     },
                     "401": {
                         "content": {
@@ -48265,7 +48269,7 @@
                                 }
                             }
                         },
-                        "description": "Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
+                        "description": "Forms okunamadı (forms_unavailable) ya da yeni sahip ekip ya da kapı görevlisi denetlenemedi, Keycloak okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -48279,7 +48283,7 @@
                 ]
             },
             "put": {
-                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PATCH /events/{id} ile aynı.",
+                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Eklenen ve hiç giriş yapmamış görevlinin core kaydı kulüp dizininden açılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PATCH /events/{id} ile aynı.",
                 "operationId": "updateEvent",
                 "parameters": [
                     {
@@ -48324,7 +48328,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; bitiş başlangıçtan önce (event_dates_invalid); yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; bitiş başlangıçtan önce (event_dates_invalid); yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol); yeni kapı görevlisinin etkin hesabı yok (door_staff_invalid: userId, reason inactive_person)"
                     },
                     "401": {
                         "content": {
@@ -48394,7 +48398,7 @@
                                 }
                             }
                         },
-                        "description": "Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
+                        "description": "Forms okunamadı (forms_unavailable) ya da yeni sahip ekip ya da kapı görevlisi denetlenemedi, Keycloak okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
