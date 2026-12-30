@@ -25,8 +25,8 @@ with the variables of the moment (its page, QR and code), and while
   resend of the Ticket. Its Notification's key is
   `core:event.ticket-created:<ticketId>:r<n>`, its own, so SkyNotify sends it
   instead of answering the first mail's replay (the first mail's key stays
-  `…:v1`). A row still waiting (the first mail, an earlier resend) is taken
-  over and sends this one.
+  `…:v1`). A row still waiting (the first mail, an earlier resend, the
+  waiting list's "Yer açıldı") is taken over and sends this one.
 - **`Idempotency-Key`** (optional, at most 128 characters; longer is `400
   request_key_too_long`): the same key
   for the same Ticket answers as the first time (`"replayed": true`) and

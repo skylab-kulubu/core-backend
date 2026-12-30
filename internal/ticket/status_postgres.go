@@ -202,10 +202,13 @@ func queueReopened(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 		RETURNING n`, id).Scan(&n); err != nil {
 		return err
 	}
+	// A row still waiting becomes this mail, its kind too: the cancellation's
+	// ("Biletin iptal edildi") would find the Ticket active and drop, and
+	// the holder would hear of no new QR.
 	_, err := tx.Exec(ctx, `
-		INSERT INTO ticket_notifications (ticket_id, resend) VALUES ($1, $2)
+		INSERT INTO ticket_notifications (ticket_id, resend, kind) VALUES ($1, $2, 'created')
 		ON CONFLICT (ticket_id) DO UPDATE
-		SET resend = EXCLUDED.resend, created_at = now(), next_attempt_at = now(), attempts = 0, claimed_at = NULL`, id, n)
+		SET resend = EXCLUDED.resend, kind = EXCLUDED.kind, created_at = now(), next_attempt_at = now(), attempts = 0, claimed_at = NULL`, id, n)
 	return err
 }
 
