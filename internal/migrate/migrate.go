@@ -3864,6 +3864,16 @@ $guard$)
 		  AND EXISTS (
 			SELECT 1 FROM pg_index
 			WHERE indexrelid = to_regclass('public.certificate_mail_resends_request_key') AND indisunique AND indisvalid)`,
+	// The Team audit record takes user.delete and user.logout.
+	20261231100000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''user.delete''%''user.logout''%'`,
+	// The check 20261231100000 widened NOT VALID, validated.
+	20261231100100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''user.delete''%''user.logout''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

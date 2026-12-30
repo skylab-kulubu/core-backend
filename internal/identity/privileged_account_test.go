@@ -3,12 +3,14 @@ package identity_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -190,5 +192,64 @@ func TestDeletionAndLogoutStopWhenThePrivilegeIsUnread(t *testing.T) {
 	}
 	if err := svc.DeleteUser(accountActor(admin), admin, f.member); err != nil {
 		t.Errorf("ADMIN's delete: %v", err)
+	}
+}
+
+// Each deletion and logout is one row naming the person, a refused one with
+// its code; the row of a deletion is about its request, which stands when
+// the projection after it fails.
+func TestDeletionAndLogoutAreRecorded(t *testing.T) {
+	f := newAccountsFixture(t)
+	projector := &deletionProjector{}
+	svc, yk, dk := accountService(t, f, projector), asYK(f), asDK(f)
+	_ = svc.LogoutAllSessions(accountActor(yk), yk, f.member)
+	_ = svc.LogoutAllSessions(accountActor(yk), yk, f.yk)
+	_ = svc.LogoutAllSessions(accountActor(yk), yk, f.admin)
+	_ = svc.LogoutAllSessions(accountActor(dk), dk, f.member)
+	_ = svc.DeleteUser(accountActor(yk), yk, f.admin)
+	_ = svc.DeleteUser(accountActor(yk), yk, f.admin)
+	_ = svc.DeleteUser(accountActor(yk), yk, f.yk)
+	_ = svc.DeleteUser(accountActor(dk), dk, f.member)
+	projector.err = errors.New("redis unavailable")
+	_ = svc.DeleteUser(accountActor(yk), yk, f.member)
+	type row struct {
+		action  teamaudit.Action
+		target  uuid.UUID
+		outcome teamaudit.Outcome
+		code    string
+	}
+	var got []row
+	for _, r := range f.audit.Rows() {
+		got = append(got, row{r.Action, r.TargetUserID, r.Outcome, r.ErrorCode})
+	}
+	want := []row{
+		{teamaudit.ActionUserLogout, f.member, teamaudit.OutcomeOK, ""},
+		{teamaudit.ActionUserLogout, f.yk, teamaudit.OutcomeOK, ""},
+		{teamaudit.ActionUserLogout, f.admin, teamaudit.OutcomeDenied, identity.AccountPrivilegedTarget},
+		{teamaudit.ActionUserLogout, f.member, teamaudit.OutcomeDenied, "forbidden"},
+		// The same refusal within a minute is one row.
+		{teamaudit.ActionUserDelete, f.admin, teamaudit.OutcomeDenied, identity.AccountPrivilegedTarget},
+		{teamaudit.ActionUserDelete, f.yk, teamaudit.OutcomeDenied, identity.AccountOwn},
+		{teamaudit.ActionUserDelete, f.member, teamaudit.OutcomeDenied, "forbidden"},
+		{teamaudit.ActionUserDelete, f.member, teamaudit.OutcomeOK, ""},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("rows = %+v\nwant   %+v", got, want)
+	}
+}
+
+// No row, no change: without the record nobody is deleted or signed out.
+func TestNoAuditRowNoDeletionOrLogout(t *testing.T) {
+	f := newAccountsFixture(t)
+	f.audit.SetUnavailable(true)
+	svc, yk := accountService(t, f, &deletionProjector{}), asYK(f)
+	if err := svc.LogoutAllSessions(accountActor(yk), yk, f.member); !errors.Is(err, teamaudit.ErrUnavailable) || logouts(f) != 0 {
+		t.Errorf("logout: %v", err)
+	}
+	if err := svc.DeleteUser(accountActor(yk), yk, f.member); !errors.Is(err, teamaudit.ErrUnavailable) {
+		t.Errorf("delete: %v", err)
+	}
+	if _, err := f.users.DeletionRequest(context.Background(), f.member); !errors.Is(err, user.ErrNotFound) {
+		t.Errorf("a deletion was asked for without a row: %v", err)
 	}
 }

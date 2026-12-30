@@ -8,7 +8,6 @@ import (
 	"net/mail"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -263,18 +262,9 @@ type UserAccountOptions struct {
 
 // UserAccounts reads and changes people's accounts for the person card.
 type UserAccounts struct {
-	accountGuard
+	*accountGuard
 	o UserAccountOptions
-
-	mu sync.Mutex
-	// denied is when a denied row was last written for a caller, target,
-	// action and code: a refusal repeated within deniedWindow writes no
-	// second row.
-	denied map[string]time.Time
 }
-
-// deniedWindow is how long a repeated refusal writes no new denied row.
-const deniedWindow = time.Minute
 
 // NewUserAccounts is the account service over o.
 func NewUserAccounts(o UserAccountOptions) *UserAccounts {
@@ -290,8 +280,7 @@ func NewUserAccounts(o UserAccountOptions) *UserAccounts {
 	if o.Logf == nil {
 		o.Logf = func(string, ...any) {}
 	}
-	return &UserAccounts{accountGuard: accountGuard{people: o.People, roots: o.PrivilegedRoots},
-		o: o, denied: map[string]time.Time{}}
+	return &UserAccounts{accountGuard: newAccountGuard(o.People, o.PrivilegedRoots, o.Audit, o.Now, o.Logf), o: o}
 }
 
 // loginEventPage is how many sign-in events the card shows.
@@ -480,51 +469,6 @@ func (s *UserAccounts) target(ctx context.Context, p authz.Principal, id uuid.UU
 		return AccountUser{}, accountError(403, AccountPrivilegedTarget)
 	}
 	return u, nil
-}
-
-// deny writes a denied row; a row that cannot be written is logged, the
-// refusal stands.
-func (s *UserAccounts) deny(ctx context.Context, p authz.Principal, id uuid.UUID, action teamaudit.Action, code string) {
-	actor, ok := teamaudit.ActorFrom(ctx)
-	if !ok {
-		return
-	}
-	// The same refusal again within deniedWindow is the first one's row: a
-	// caller cannot fill the record (kept three years) by repeating it.
-	// A caller with no right at all is one refusal whatever the person:
-	// naming each person would let random ids fill the record anyway.
-	target := id.String()
-	if code == "forbidden" {
-		target = "*"
-	}
-	key := actor.ID.String() + "|" + target + "|" + string(action) + "|" + code
-	now := s.o.Now()
-	s.mu.Lock()
-	if last, seen := s.denied[key]; seen && now.Sub(last) < deniedWindow {
-		s.mu.Unlock()
-		return
-	}
-	if len(s.denied) > 4096 {
-		for k, at := range s.denied {
-			if now.Sub(at) >= deniedWindow {
-				delete(s.denied, k)
-			}
-		}
-	}
-	s.denied[key] = now
-	s.mu.Unlock()
-	actor.Basis = teamaudit.BasisNone
-	actor.ViaGroupID = ""
-	if err := s.o.Audit.Deny(ctx, teamaudit.Record{Actor: actor, Action: action, TargetUserID: id}, code); err != nil {
-		s.o.Logf("user accounts: denied row not written: %v", err)
-	}
-}
-
-// write records do as action on id: a pending row, the write, its outcome.
-func (s *UserAccounts) write(ctx context.Context, id uuid.UUID, action teamaudit.Action, before, after *teamaudit.State, do func() error) error {
-	return recordWrite(ctx, s.o.Audit, s.o.Logf, teamaudit.Record{
-		Action: action, TargetUserID: id, Before: before, After: after,
-	}, func() (*teamaudit.State, error) { return nil, do() })
 }
 
 func flag(b bool) *bool { return &b }

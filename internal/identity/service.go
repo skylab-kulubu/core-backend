@@ -133,7 +133,7 @@ type service struct {
 	codes                 teamcode.Ledger
 	delegation            *TeamDelegation
 	audit                 teamaudit.Writer
-	guard                 accountGuard
+	guard                 *accountGuard
 	directUserRoles       bool
 	roleNotices           bool
 	adminGroups           KeycloakAdminGroups
@@ -397,10 +397,11 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 	if s.privilegedRoots == nil {
 		s.privilegedRoots = authz.DefaultPrivilegedRoots()
 	}
-	s.guard = accountGuard{people: options.People, roots: s.privilegedRoots}
-	if s.guard.people == nil {
-		s.guard.people = dir
+	people := options.People
+	if people == nil {
+		people = dir
 	}
+	s.guard = newAccountGuard(people, s.privilegedRoots, s.audit, s.now, log.Printf)
 	return s
 }
 
@@ -1498,34 +1499,44 @@ func (s *service) CreateUser(ctx context.Context, p authz.Principal, in Person) 
 
 // LogoutAllSessions ends every session of the person. A privileged
 // person's are ended only by someone in the ADMIN root, as their account is
-// changed (accountGuard); one's own always.
+// changed (accountGuard); one's own always. It is recorded, and a refusal of
+// the caller too (user.logout).
 func (s *service) LogoutAllSessions(ctx context.Context, p authz.Principal, id uuid.UUID) error {
+	const action = teamaudit.ActionUserLogout
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
+		s.guard.deny(ctx, p, id, action, "forbidden")
 		return err
 	}
 	if _, err := s.dir.GetUser(ctx, id); err != nil {
 		return err
 	}
 	if p.ID != id.String() {
-		if err := s.guard.privilegedRefusal(ctx, p, id); err != nil {
+		if err := s.guard.privilegedRefusal(ctx, p, id, action); err != nil {
 			return err
 		}
 	}
-	return s.dir.LogoutAllSessions(ctx, id)
+	return s.guard.write(ctx, id, action, nil, nil, func() error {
+		return s.dir.LogoutAllSessions(ctx, id)
+	})
 }
 
 // DeleteUser asks for the person's erasure. A privileged person's is asked
 // for only by someone in the ADMIN root, as their account is changed
 // (accountGuard). A person whose erasure is asked for already is past that
 // decision: a repeat goes on with the same request (a projection that
-// failed), whoever makes it.
+// failed), whoever makes it. Each request is recorded, and a refusal of the
+// caller too (user.delete); the row is about the request, which stands
+// whether or not its projection succeeds.
 func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUID) error {
+	const action = teamaudit.ActionUserDelete
 	if err := s.allow(p, authz.TypeUser, authz.Delete); err != nil {
+		s.guard.deny(ctx, p, id, action, "forbidden")
 		return err
 	}
 	// The caller's own account is erased from the Account center, as the
 	// other account writes refuse it (own_account).
 	if p.ID == id.String() {
+		s.guard.deny(ctx, p, id, action, AccountOwn)
 		return accountError(409, AccountOwn)
 	}
 	if !s.accountErasureEnabled {
@@ -1536,7 +1547,7 @@ func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUI
 		return err
 	}
 	if state != user.AttributionBlocked {
-		if err := s.erasureRefusal(ctx, p, id); err != nil {
+		if err := s.erasureRefusal(ctx, p, id, action); err != nil {
 			return err
 		}
 	}
@@ -1544,21 +1555,11 @@ func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUI
 	if actorID, err := uuid.Parse(p.ID); err == nil {
 		requestedBy = &actorID
 	}
-	request, err := s.users.RequestDeletion(ctx, id, requestedBy)
-	if errors.Is(err, user.ErrNotFound) {
-		person, directoryErr := s.dir.GetUser(ctx, id)
-		if directoryErr != nil {
-			return directoryErr
-		}
-		if _, _, ensureErr := s.assign.Ensure(ctx, id, user.Profile{
-			Email: person.Email, FirstName: person.FirstName, LastName: person.LastName,
-			Username: person.Username, SchoolEmail: person.SchoolEmail, SkyNumber: person.SkyNumber,
-		}); ensureErr != nil {
-			return ensureErr
-		}
-		request, err = s.users.RequestDeletion(ctx, id, requestedBy)
-	}
-	if err != nil {
+	var request user.DeletionRequest
+	if err := s.guard.write(ctx, id, action, nil, nil, func() (err error) {
+		request, err = s.requestDeletion(ctx, id, requestedBy)
+		return err
+	}); err != nil {
 		return err
 	}
 	if s.accessProjector == nil {
@@ -1570,11 +1571,31 @@ func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUI
 	return nil
 }
 
+// requestDeletion opens the erasure request, or returns the one that is
+// there. A person core has no row of gets one first, from Keycloak's.
+func (s *service) requestDeletion(ctx context.Context, id uuid.UUID, requestedBy *uuid.UUID) (user.DeletionRequest, error) {
+	request, err := s.users.RequestDeletion(ctx, id, requestedBy)
+	if !errors.Is(err, user.ErrNotFound) {
+		return request, err
+	}
+	person, err := s.dir.GetUser(ctx, id)
+	if err != nil {
+		return user.DeletionRequest{}, err
+	}
+	if _, _, err := s.assign.Ensure(ctx, id, user.Profile{
+		Email: person.Email, FirstName: person.FirstName, LastName: person.LastName,
+		Username: person.Username, SchoolEmail: person.SchoolEmail, SkyNumber: person.SkyNumber,
+	}); err != nil {
+		return user.DeletionRequest{}, err
+	}
+	return s.users.RequestDeletion(ctx, id, requestedBy)
+}
+
 // erasureRefusal is the guard's refusal of a first erasure request. A
 // person Keycloak does not hold has no Group or role there to protect: core's
 // row is erased as before.
-func (s *service) erasureRefusal(ctx context.Context, p authz.Principal, id uuid.UUID) error {
-	err := s.guard.privilegedRefusal(ctx, p, id)
+func (s *service) erasureRefusal(ctx context.Context, p authz.Principal, id uuid.UUID, action teamaudit.Action) error {
+	err := s.guard.privilegedRefusal(ctx, p, id, action)
 	if errors.Is(err, ErrNotFound) {
 		if _, gone := s.dir.GetUser(ctx, id); errors.Is(gone, ErrNotFound) {
 			return nil

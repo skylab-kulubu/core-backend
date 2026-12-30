@@ -4,9 +4,12 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
 // accountGuard is the rule every write of another person's account follows
@@ -18,12 +21,29 @@ type accountGuard struct {
 	// itself, not a directory wrapped around it that hides HeldRoleReader.
 	people Directory
 	roots  []string
+	// audit takes the writes' rows and the refusals' (docs/team-audit.md).
+	audit teamaudit.Writer
+	now   func() time.Time
+	logf  func(string, ...any)
+
+	mu sync.Mutex
+	// denied is when a denied row was last written for a caller, target,
+	// action and code: a refusal repeated within deniedWindow writes no
+	// second row.
+	denied map[string]time.Time
 }
 
-// privilegedRefusal is privileged_target (403) for a privileged person's
-// account and a caller outside the ADMIN root, nil when the caller may go
-// on. A read that fails is its error: the write is refused.
-func (g *accountGuard) privilegedRefusal(ctx context.Context, p authz.Principal, id uuid.UUID) error {
+// deniedWindow is how long a repeated refusal writes no new denied row.
+const deniedWindow = time.Minute
+
+func newAccountGuard(people Directory, roots []string, audit teamaudit.Writer, now func() time.Time, logf func(string, ...any)) *accountGuard {
+	return &accountGuard{people: people, roots: roots, audit: audit, now: now, logf: logf, denied: map[string]time.Time{}}
+}
+
+// privilegedRefusal is privileged_target (403), and its denied row, for a
+// privileged person's account and a caller outside the ADMIN root, nil when
+// the caller may go on. A read that fails is its error: the write is refused.
+func (g *accountGuard) privilegedRefusal(ctx context.Context, p authz.Principal, id uuid.UUID, action teamaudit.Action) error {
 	if g.callerIsAdmin(p) {
 		return nil
 	}
@@ -32,6 +52,7 @@ func (g *accountGuard) privilegedRefusal(ctx context.Context, p authz.Principal,
 		return err
 	}
 	if privileged {
+		g.deny(ctx, p, id, action, AccountPrivilegedTarget)
 		return accountError(403, AccountPrivilegedTarget)
 	}
 	return nil
@@ -116,4 +137,53 @@ func (g *accountGuard) callerIsAdmin(p authz.Principal) bool {
 		}
 	}
 	return false
+}
+
+// deny writes a denied row; a row that cannot be written is logged, the
+// refusal stands.
+func (g *accountGuard) deny(ctx context.Context, p authz.Principal, id uuid.UUID, action teamaudit.Action, code string) {
+	actor, ok := teamaudit.ActorFrom(ctx)
+	if !ok || g.audit == nil {
+		return
+	}
+	// The same refusal again within deniedWindow is the first one's row: a
+	// caller cannot fill the record (kept three years) by repeating it.
+	// A caller with no right at all is one refusal whatever the person:
+	// naming each person would let random ids fill the record anyway.
+	target := id.String()
+	if code == "forbidden" {
+		target = "*"
+	}
+	key := actor.ID.String() + "|" + target + "|" + string(action) + "|" + code
+	now := g.now()
+	g.mu.Lock()
+	if last, seen := g.denied[key]; seen && now.Sub(last) < deniedWindow {
+		g.mu.Unlock()
+		return
+	}
+	if len(g.denied) > 4096 {
+		for k, at := range g.denied {
+			if now.Sub(at) >= deniedWindow {
+				delete(g.denied, k)
+			}
+		}
+	}
+	g.denied[key] = now
+	g.mu.Unlock()
+	actor.Basis = teamaudit.BasisNone
+	actor.ViaGroupID = ""
+	if err := g.audit.Deny(ctx, teamaudit.Record{Actor: actor, Action: action, TargetUserID: id}, code); err != nil {
+		g.logf("user accounts: denied row not written: %v", err)
+	}
+}
+
+// write records do as action on id: a pending row, the write, its outcome.
+// No row, no write (teamaudit.ErrUnavailable).
+func (g *accountGuard) write(ctx context.Context, id uuid.UUID, action teamaudit.Action, before, after *teamaudit.State, do func() error) error {
+	if g.audit == nil {
+		return teamaudit.ErrUnavailable
+	}
+	return recordWrite(ctx, g.audit, g.logf, teamaudit.Record{
+		Action: action, TargetUserID: id, Before: before, After: after,
+	}, func() (*teamaudit.State, error) { return nil, do() })
 }
