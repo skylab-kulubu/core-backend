@@ -271,7 +271,6 @@ func (s *MemoryStore) PurgeBlobIfUnreferenced(_ context.Context, id uuid.UUID, p
 		return false, nil
 	}
 	if s.referenced[id] {
-		m.BlobPurgeStartedAt = nil
 		m.BlobPurgeCheckedAt = &purgedAt
 		s.byID[id] = m
 		return false, nil
@@ -319,7 +318,6 @@ func (s *MemoryStore) PurgeExpiredBlobIfUnattached(_ context.Context, id uuid.UU
 		return false, nil
 	}
 	if s.referenced[id] || m.Status == StatusAttached {
-		m.BlobPurgeStartedAt = nil
 		m.BlobPurgeCheckedAt = &now
 		s.byID[id] = m
 		return false, nil
