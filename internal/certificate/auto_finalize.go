@@ -18,13 +18,13 @@ import (
 )
 
 // Automatic attendance finalization (docs/certificate-rule.md, SPEC §9): an
-// hour after an Event's last live Session ends, core closes its attendance
-// as Finalize does and queues the eligible Tickets' certificates; the
-// issuance worker issues and mails them.
+// hour after an Event's last live Session and the Event itself have ended,
+// core closes its attendance as Finalize does and queues the eligible
+// Tickets' certificates; the issuance worker issues and mails them.
 
 const (
-	// AutoFinalizeDelay is how long after the last live Session ends the
-	// attendance closes by itself.
+	// AutoFinalizeDelay is how long after the last live Session and the
+	// Event have ended (attendanceEnds) the attendance closes by itself.
 	AutoFinalizeDelay = time.Hour
 	// AutoFinalizeWindow bounds the schedule, as the feedback mail's
 	// AutoWindow does: an Event whose due time is older than this is not
@@ -95,7 +95,7 @@ func (s *service) Prometheus() string {
 
 // AutoFinalize closes, at now, the attendance of every Event due: published
 // and current, the rule issuing, its switch on, not closed yet, with a live
-// Session, AutoFinalizeDelay past the last live Session's end and within
+// Session, AutoFinalizeDelay past attendanceEnds and within
 // AutoFinalizeWindow. Each goes as Finalize, but by the system: no one
 // requested it and the source is auto. An Event that fails is left for the
 // next pass; one closed meanwhile (by hand, or by another replica) is passed
@@ -140,7 +140,7 @@ func (s *service) autoFinalizeEvent(ctx context.Context, eventID uuid.UUID, now 
 	if err != nil {
 		return false, err
 	}
-	if attendance.LastSessionEnd == nil || attendance.LastSessionEnd.Add(AutoFinalizeDelay).After(now) {
+	if ends := attendanceEnds(ev, attendance); ends == nil || ends.Add(AutoFinalizeDelay).After(now) {
 		return false, nil
 	}
 	resolved, err := s.resolveForEvent(ctx, ev)
@@ -160,6 +160,26 @@ func (s *service) autoFinalizeEvent(ctx context.Context, eventID uuid.UUID, now 
 	// The publisher's mail was written into the mail outbox with the batch
 	// (CreateBatch); its worker sends it (DeliverMail).
 	return true, nil
+}
+
+// attendanceEnds is when the Event's attendance is over for the clock: its
+// last live Session's end or its own end date, whichever is later, so that an
+// Event moved to a later date is not closed by the Sessions left on the old
+// one. An Event with no end date ends with its last Session, unless it starts
+// after it (moved, too): then a day after its start. Nil without a live
+// Session that has an end.
+func attendanceEnds(ev event.Event, a Attendance) *time.Time {
+	if a.LastSessionEnd == nil {
+		return nil
+	}
+	ends, own := *a.LastSessionEnd, ev.EndDate
+	if own == nil && ev.StartDate != nil && ev.StartDate.After(ends) {
+		own = ev.EndsAt()
+	}
+	if own != nil && own.After(ends) {
+		ends = *own
+	}
+	return &ends
 }
 
 // finalizationTickets are the Tickets a finalization queues: eligible and
@@ -240,10 +260,11 @@ func finalizeOpen(ev event.Event, a Attendance, now time.Time) bool {
 // not: closed already, no rule, the switch off, not published, no live
 // Session with an end, or due longer ago than AutoFinalizeWindow.
 func autoFinalizeAt(ev event.Event, a Attendance, finalized bool, now time.Time) *time.Time {
-	if finalized || ev.AttendanceRule == RuleNone || !ev.AttendanceAutoFinalize || ev.Status != event.StatusPublished || a.LastSessionEnd == nil {
+	ends := attendanceEnds(ev, a)
+	if finalized || ev.AttendanceRule == RuleNone || !ev.AttendanceAutoFinalize || ev.Status != event.StatusPublished || ends == nil {
 		return nil
 	}
-	at := a.LastSessionEnd.Add(AutoFinalizeDelay)
+	at := ends.Add(AutoFinalizeDelay)
 	if !at.After(now.Add(-AutoFinalizeWindow)) {
 		return nil
 	}

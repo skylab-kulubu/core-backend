@@ -398,6 +398,9 @@ func (s *PostgresStore) Update(ctx context.Context, e Event) (Event, error) {
 	if err != nil {
 		return Event{}, err
 	}
+	if before != nil && e.readUpdatedAt != nil && !before.updatedAt.Equal(*e.readUpdatedAt) {
+		return Event{}, ErrChanged
+	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE events SET
 			name = $2, description = $3, location = $4, owner_team = $5, form_url = $6,

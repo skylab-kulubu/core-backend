@@ -291,10 +291,10 @@ type EventSummary struct {
 	// (1) and a Venue entry is its attendance (docs/certificate-rule.md).
 	Sessionless bool `json:"sessionless"`
 	// AutoFinalizeAt is when the attendance closes by itself: an hour after
-	// the last live Session ends, while the rule issues, the Event's switch
-	// is on, it is published and not closed yet, and that time is within
-	// AutoFinalizeWindow (docs/certificate-rule.md). FinalizedSource is who
-	// closed it, once closed: "manual" or "auto".
+	// the last live Session and the Event have ended, while the rule
+	// issues, the Event's switch is on, it is published and not closed yet,
+	// and that time is within AutoFinalizeWindow (docs/certificate-rule.md).
+	// FinalizedSource is who closed it, once closed: "manual" or "auto".
 	AutoFinalizeAt  *time.Time `json:"autoFinalizeAt,omitempty"`
 	FinalizedSource string     `json:"finalizedSource,omitempty"`
 	// MailQueuedCount and MailFailedCount are the active certificates whose

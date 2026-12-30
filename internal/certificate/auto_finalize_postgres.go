@@ -13,14 +13,16 @@ import (
 const autoFinalizeLock = 1499841308389431515
 
 // autoFinalizeDueSQL are the Events due at $1: published and current, the
-// rule issuing, the switch on, not closed, with a live Session, the last
-// live Session's end (an Event with no live Session: its own end, once a
+// rule issuing, the switch on, not closed, with a live Session, its
+// attendance over (attendanceEnds: the last live Session's end or the
+// Event's own, the later; an Event with no live Session: its own end, once a
 // Ticket has a Venue entry) ($2 s before $1 or earlier, and within the $3 s
 // window). The Session's end is the feedback mail's sessionEndsSQL; every
 // live Session counts, not only the counted ones.
 const autoFinalizeDueSQL = `
 	WITH ends AS (
-		SELECT e.id, max(` + sessionEndsSQL + `) AS ends_at
+		SELECT e.id, GREATEST(max(` + sessionEndsSQL + `), e.end_date,
+			CASE WHEN e.start_date > max(` + sessionEndsSQL + `) THEN ` + eventEndsSQL + ` END) AS ends_at
 		FROM events e
 		JOIN event_days d ON d.event_id = e.id AND d.archived_at IS NULL
 		JOIN sessions s ON s.event_day_id = d.id AND s.archived_at IS NULL AND NOT s.cancelled

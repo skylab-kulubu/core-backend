@@ -271,6 +271,10 @@ func (s *MemoryStore) Update(ctx context.Context, e Event) (Event, error) {
 	if !ok || existing.ArchivedAt != nil {
 		return Event{}, ErrNotFound
 	}
+	if e.readUpdatedAt != nil && !existing.UpdatedAt.Equal(*e.readUpdatedAt) {
+		return Event{}, ErrChanged
+	}
+	e.readUpdatedAt = nil
 	e.CreatedAt = existing.CreatedAt
 	e.UpdatedAt = time.Now().UTC()
 	if e.WaitlistEnabled == nil {
