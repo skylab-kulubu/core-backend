@@ -488,7 +488,7 @@ Media uploaded without a purpose are `legacy` and keep the rules they have
 always had: a raster image or SVG up to 10 MiB, a PDF under a `.pdf`
 name up to 20 MiB, any other named file up to 20 MiB (served as a download
 by the serving policy), refused with `400` `media_invalid`. Once
-Skyforms and CMS send purposes, `legacy` falls to the strict rule (raster
+the CMS sends purposes, `legacy` falls to the strict rule (raster
 only, 5 MiB, 24 hours unless attached) by a catalogue change.
 
 Refusals by the purpose are `application/problem+json` with a stable `code`
@@ -1614,8 +1614,8 @@ Core does not set this up; it is a human step in Keycloak, done per realm
 | `cms` | `image` | `cms_image` |
 | `cms` | `file` | `cms_file` |
 
-A `legacy` Media fits every role (the transition rule above): Skyforms and
-the CMS upload without a purpose until they attach their Media. Core's own roles and these
+A `legacy` Media fits every role (the transition rule above): the CMS
+uploads without a purpose until it attaches its Media. Core's own roles and these
 are one table (`rolePurposes`, `internal/media/attachment.go`), and core's
 links and the service attach API share one link check.
 
