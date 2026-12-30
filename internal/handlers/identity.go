@@ -1366,7 +1366,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 // AddUserExtraRole answers POST /v1/users/{id}/client-roles {clientId, role}.
 //
 //	@Summary		Kişiye client rolü ver
-//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); zaten taşınan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
+//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Yetkili bir kişiye (ADMIN, YK, DK ya da bir yönetim rolü; 403 privileged_target) ve servis hesabına (403 service_account) rolü yalnız ADMIN kökündeki verir. Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); zaten taşınan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
 //	@ID				addUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1377,7 +1377,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 //	@Success		204	"Rol verildi"
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz, clientId ya da role boş"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed), Keycloak yönetim rolü (keycloak_admin_role), kişi yetkili (privileged_target) ya da servis hesabı (service_account)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
@@ -1396,7 +1396,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 		return badBody(c)
 	}
 	if err := h.svc.AddUserExtraRole(auditContext(c, p), p, id, role); err != nil {
-		return identityError(c, err)
+		return accountProblem(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -1404,7 +1404,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 // RemoveUserExtraRole answers DELETE /v1/users/{id}/client-roles?clientId=&role=.
 //
 //	@Summary		Kişiden client rolünü al
-//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Ekip denetim kaydına yazılır (user.roles); taşınmayan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
+//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Yetkili bir kişinin (ADMIN, YK, DK ya da bir yönetim rolü; 403 privileged_target) ve servis hesabının (403 service_account) rolünü yalnız ADMIN kökündeki alır; kişi kendi rolünü bırakabilir. Her değişiklik ve reddedilen istek Ekip denetim kaydına yazılır (user.roles); taşınmayan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
 //	@ID				removeUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1415,7 +1415,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 //	@Success		204	"Rol kaldırıldı"
 //	@Failure		400	{object}	openapi.Problem	"id uuid değil, clientId ya da role boş"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok, kişi yetkili (privileged_target) ya da servis hesabı (service_account)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
@@ -1431,7 +1431,7 @@ func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 	}
 	role := identity.ClientRole{ClientID: c.Query("clientId"), Role: c.Query("role")}
 	if err := h.svc.RemoveUserExtraRole(auditContext(c, p), p, id, role); err != nil {
-		return identityError(c, err)
+		return accountProblem(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -1476,7 +1476,7 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 // DeleteUser answers DELETE /v1/users/{id}: the account erasure request.
 //
 //	@Summary		Kişiyi sil
-//	@Description	Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Çağıranın kendi hesabı 409 own_account (kendi hesabını Hesap Merkezi'nden siler). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez); yetkili bir kişi (ADMIN, YK, DK ya da bir yönetim rolü) için isteği yalnız ADMIN kökündeki açar (403 privileged_target), açılmış istek yinelenince bu kural yeniden sorulmaz. İstek ve reddi Ekip denetim kaydına yazılır (user.delete).
+//	@Description	Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Çağıranın kendi hesabı 409 own_account (kendi hesabını Hesap Merkezi'nden siler). Servis hesabı silinmez (409 service_account). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez); yetkili bir kişi (ADMIN, YK, DK ya da bir yönetim rolü) için isteği yalnız ADMIN kökündeki açar (403 privileged_target), açılmış istek yinelenince bu kural yeniden sorulmaz. İstek ve reddi Ekip denetim kaydına yazılır (user.delete).
 //	@ID				deleteUser
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1487,7 +1487,7 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yetkili (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
-//	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
+//	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account), kişi zaten silinmiş ya da kaydı çakışıyor"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Hesap silme kapalı, erişim kapısı ya da denetim kaydı (audit_unavailable) yazılamadı"
 //	@Router			/users/{id} [delete]

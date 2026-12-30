@@ -74739,7 +74739,7 @@
         },
         "/users/{id}": {
             "delete": {
-                "description": "Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Çağıranın kendi hesabı 409 own_account (kendi hesabını Hesap Merkezi'nden siler). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez); yetkili bir kişi (ADMIN, YK, DK ya da bir yönetim rolü) için isteği yalnız ADMIN kökündeki açar (403 privileged_target), açılmış istek yinelenince bu kural yeniden sorulmaz. İstek ve reddi Ekip denetim kaydına yazılır (user.delete).",
+                "description": "Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Çağıranın kendi hesabı 409 own_account (kendi hesabını Hesap Merkezi'nden siler). Servis hesabı silinmez (409 service_account). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez); yetkili bir kişi (ADMIN, YK, DK ya da bir yönetim rolü) için isteği yalnız ADMIN kökündeki açar (403 privileged_target), açılmış istek yinelenince bu kural yeniden sorulmaz. İstek ve reddi Ekip denetim kaydına yazılır (user.delete).",
                 "operationId": "deleteUser",
                 "parameters": [
                     {
@@ -74805,7 +74805,7 @@
                                 }
                             }
                         },
-                        "description": "Kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account), kişi zaten silinmiş ya da kaydı çakışıyor"
                     },
                     "413": {
                         "content": {
@@ -75126,7 +75126,7 @@
         },
         "/users/{id}/client-roles": {
             "delete": {
-                "description": "Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Ekip denetim kaydına yazılır (user.roles); taşınmayan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.",
+                "description": "Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Yetkili bir kişinin (ADMIN, YK, DK ya da bir yönetim rolü; 403 privileged_target) ve servis hesabının (403 service_account) rolünü yalnız ADMIN kökündeki alır; kişi kendi rolünü bırakabilir. Her değişiklik ve reddedilen istek Ekip denetim kaydına yazılır (user.roles); taşınmayan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.",
                 "operationId": "removeUserClientRole",
                 "parameters": [
                     {
@@ -75190,7 +75190,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok"
+                        "description": "users:manage yok, kişi yetkili (privileged_target) ya da servis hesabı (service_account)"
                     },
                     "404": {
                         "content": {
@@ -75234,7 +75234,7 @@
                 ]
             },
             "post": {
-                "description": "Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); zaten taşınan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.",
+                "description": "Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Yetkili bir kişiye (ADMIN, YK, DK ya da bir yönetim rolü; 403 privileged_target) ve servis hesabına (403 service_account) rolü yalnız ADMIN kökündeki verir. Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); zaten taşınan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.",
                 "operationId": "addUserClientRole",
                 "parameters": [
                     {
@@ -75292,7 +75292,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
+                        "description": "users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed), Keycloak yönetim rolü (keycloak_admin_role), kişi yetkili (privileged_target) ya da servis hesabı (service_account)"
                     },
                     "404": {
                         "content": {
