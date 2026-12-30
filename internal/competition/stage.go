@@ -430,6 +430,9 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 		if err := c.fits(*stage, rows); err != nil {
 			return nil, err
 		}
+		if err := c.staysInSeries(c.with(*stage)); err != nil {
+			return nil, err
+		}
 		scored := anyRow(rows, scores)
 		if scored {
 			stage.ConfigVersion++
@@ -442,6 +445,15 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 		}
 		return rows, nil
 	})
+}
+
+// with is c with the Stage as it is changed.
+func (c Competition) with(changed Stage) Competition {
+	c.Stages = slices.Clone(c.Stages)
+	if at, err := c.stageAt(changed.ID); err == nil {
+		c.Stages[at] = changed
+	}
+	return c
 }
 
 // fits is whether the Stage as it is changed still goes with the others: in

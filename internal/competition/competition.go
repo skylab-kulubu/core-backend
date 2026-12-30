@@ -95,6 +95,8 @@ type Competition struct {
 	// is whether that Series is archived.
 	seriesTeam     string
 	seriesArchived bool
+	// seriesAggregation is the Series' Aggregation, "" without one.
+	seriesAggregation string
 	// closedAt is when it was closed last; nil on one that is not, and on a
 	// cancelled one kept from before.
 	closedAt *time.Time

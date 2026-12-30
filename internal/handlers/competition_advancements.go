@@ -71,7 +71,7 @@ type stageAddBody struct {
 //	@Param			id		path		string							true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionStageCreateRequest	true	"Ad, puanlama ve tarihler"
 //	@Success		201		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body) ya da girdi hatalı (competition_invalid; reason: name_required, name_too_long, strategy_unknown, stage_config_invalid, stage_dates_invalid, stage_start_required, too_many_stages, normalization_required; ayar hatasında fields)"
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body) ya da girdi hatalı (competition_invalid; reason: name_required, name_too_long, strategy_unknown, stage_config_invalid, stage_dates_invalid, stage_start_required, too_many_stages, normalization_required, series_needs_rank_points; ayar hatasında fields)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -112,7 +112,7 @@ type stageArchiveBody struct {
 //	@Param			stageId	path		string							true	"Aşama"		format(uuid)
 //	@Param			body	body		CompetitionStageArchiveRequest	true	"Kaldırma nedeni"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required), çok uzun ya da kalan aşamanın puanları yarışmanın serisinde toplanamaz (competition_invalid; reason: reason_too_long, series_needs_rank_points)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil ya da kaldırılmış (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
@@ -271,7 +271,7 @@ type stageWeightBody struct {
 //	@Param			id		path		string						true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionCompositeRequest	true	"Kural, ağırlıklar ve nedeni"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body), puan ya da ağırlık geçersiz (invalid_points), ağırlık verilen aşama bu yarışmanın değil (unknown_stage), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: composite_kind_invalid, composite_needs_stages, normalization_invalid, normalization_required, stage_weights_invalid, rank_points_invalid, reason_too_long)"
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body), puan ya da ağırlık geçersiz (invalid_points), ağırlık verilen aşama bu yarışmanın değil (unknown_stage), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: composite_kind_invalid, composite_needs_stages, normalization_invalid, normalization_required, stage_weights_invalid, rank_points_invalid, series_needs_rank_points, reason_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
