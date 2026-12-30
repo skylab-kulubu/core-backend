@@ -51,6 +51,9 @@ type Store interface {
 	// SetYTUProfile stores what the YTÜ Microsoft login says and marks the
 	// person YTÜ-linked. It refuses an account that is not active.
 	SetYTUProfile(ctx context.Context, id uuid.UUID, p ytu.Profile) (User, error)
+	// Search is the active rows with q in the e-mail, the names (the full
+	// name included), the school e-mail, the Sky number or the username,
+	// the Turkish letters folded (FoldName), by last name.
 	Search(ctx context.Context, q string) ([]User, error)
 	FindByEmail(ctx context.Context, email string) ([]User, error)
 	FindByStudentCardUID(ctx context.Context, uid string) (User, error)
@@ -75,8 +78,8 @@ type Store interface {
 	ListDirectory(ctx context.Context, q DirectoryQuery) (DirectoryPage, error)
 }
 
-// DirectoryQuery is what ListDirectory reads: Search's case-insensitive
-// part match on Query (empty matches everyone), narrowed by the filters.
+// DirectoryQuery is what ListDirectory reads: Search's folded part match
+// on Query (empty matches everyone), narrowed by the filters.
 type DirectoryQuery struct {
 	Query string
 	// NamesOnly matches Query against the e-mail and the names alone, as

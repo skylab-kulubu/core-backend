@@ -492,7 +492,6 @@ func (s *service) candidateUsers(ctx context.Context, q string) ([]user.User, bo
 	if err != nil {
 		return nil, false, err
 	}
-	needle := strings.ToLower(q)
 	matches := make([]user.User, 0, len(found))
 	exact := make([]user.User, 0, 1)
 	for _, u := range found {
@@ -508,11 +507,8 @@ func (s *service) candidateUsers(ctx context.Context, q string) ([]user.User, bo
 		// address (review of #235, O2). The other fields the store searches
 		// (school address, Sky number, username) are not a Leader's to
 		// probe.
-		for _, field := range []string{u.FirstName, u.LastName, strings.TrimSpace(u.FirstName + " " + u.LastName)} {
-			if strings.Contains(strings.ToLower(field), needle) {
-				matches = append(matches, u)
-				break
-			}
+		if namesMatch(personFromUser(u), q) {
+			matches = append(matches, u)
 		}
 	}
 	shown, masked := matches, true

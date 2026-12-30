@@ -292,6 +292,35 @@ func TestService_ListAssignableUsersDoesNotMatchStaleDirectoryNames(t *testing.T
 	}
 }
 
+// "Katılımcı ekle" finds a person by the full name and with or without the
+// Turkish letters, and by no field the answer leaves out.
+func TestService_ListAssignableUsersFoldsTurkishLetters(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	events := event.NewMemoryStore()
+	users := user.NewMemoryStore()
+	if _, _, err := users.Upsert(ctx, user.User{
+		ID: uuid.New(), Email: "ada@example.com", FirstName: "İrem", LastName: "Işık", Username: "kontes", SchoolEmail: "okul@std.yildiz.edu.tr",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := ticket.NewService(ticket.NewMemoryStore(), events, authz.NewAuthorizer(authz.DefaultPolicy()), users, identity.NewMemory())
+	ev := seedEvent(t, events, "WEBLAB")
+	leader := authz.Principal{ID: "lead", Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}
+	for q, want := range map[string]int{
+		"irem": 1, "İREM": 1, "ışık": 1, "isik": 1, "IŞIK": 1, "irem ışık": 1, "ada@ex": 1,
+		"kontes": 0, "okul@std": 0, "\u0307\u0307": 0,
+	} {
+		people, err := svc.ListAssignableUsers(ctx, leader, ev.ID, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(people) != want {
+			t.Errorf("%q: %d people, want %d", q, len(people), want)
+		}
+	}
+}
+
 func TestService_ApplyForOtherPrivilegedCreatesRegistered(t *testing.T) {
 	t.Parallel()
 	events, users, svc := setupApplyForOther(t)

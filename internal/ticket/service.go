@@ -157,6 +157,8 @@ type PersonDirectory interface {
 	SearchUsers(ctx context.Context, query string, limit int) ([]identity.Person, error)
 }
 
+// limitedUserSearcher searches core's rows by the e-mail and the names
+// alone.
 type limitedUserSearcher interface {
 	SearchLimit(ctx context.Context, query string, limit int) ([]user.User, error)
 }
@@ -358,8 +360,10 @@ func (s *service) ListAssignableUsers(ctx context.Context, p authz.Principal, ev
 	return out, nil
 }
 
+// personSummaryMatches reports whether query is part of a field of the
+// answer, the Turkish letters folded (user.FoldName).
 func personSummaryMatches(summary PersonSummary, query string) bool {
-	needle := strings.ToLower(strings.TrimSpace(query))
+	needle := user.FoldName(strings.TrimSpace(query))
 	if needle == "" {
 		return false
 	}
@@ -370,7 +374,7 @@ func personSummaryMatches(summary PersonSummary, query string) bool {
 		strings.TrimSpace(summary.FirstName + " " + summary.LastName),
 	}
 	for _, value := range values {
-		if strings.Contains(strings.ToLower(value), needle) {
+		if strings.Contains(user.FoldName(value), needle) {
 			return true
 		}
 	}
