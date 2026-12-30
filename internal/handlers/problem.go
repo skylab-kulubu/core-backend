@@ -47,6 +47,8 @@ func eventStatusCode(err error) string {
 		return "event_not_cancelled"
 	case errors.Is(err, event.ErrFormInUse):
 		return "form_in_use"
+	case errors.Is(err, event.ErrChanged):
+		return "event_changed"
 	default:
 		return ""
 	}

@@ -25,8 +25,9 @@ type Attendance struct {
 	Tickets  []TicketAttendance
 	// LiveSessions counts the live Sessions, counted or not; LastSessionEnd
 	// is the latest end among them (a Session's end time, else its day's
-	// end, else its Event's), nil when none has one. Attendance closes by
-	// itself AutoFinalizeDelay after it, and may be closed by hand from it.
+	// end, else its Event's), nil when none has one. Attendance may be closed
+	// by hand from it, and closes by itself AutoFinalizeDelay after it, once
+	// the Event's own end is past too (attendanceEnds).
 	LiveSessions   int
 	LastSessionEnd *time.Time
 	// Sessionless: the Event has no live Session (docs/certificate-rule.md,

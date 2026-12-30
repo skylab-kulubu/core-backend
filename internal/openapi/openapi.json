@@ -40598,7 +40598,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz (invalid_body); ad ya da yer eksik (field_required; field), status (event_status_invalid), sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid) ya da entryMode (entry_mode_invalid) geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Gövde geçersiz (invalid_body); ad ya da yer eksik (field_required; field), status (event_status_invalid), sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid) ya da entryMode (entry_mode_invalid) geçersiz; bitiş başlangıçtan önce (event_dates_invalid); yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -45290,7 +45290,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; bitiş başlangıçtan önce (event_dates_invalid); yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -45330,7 +45330,7 @@
                                 }
                             }
                         },
-                        "description": "Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
+                        "description": "Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event); etkinlik bu sırada başkasınca art arda değiştirildi, hiçbir şey yazılmadı (event_changed): yeniden okuyup gönderin"
                     },
                     "413": {
                         "content": {
@@ -45419,7 +45419,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; bitiş başlangıçtan önce (event_dates_invalid); yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -45459,7 +45459,7 @@
                                 }
                             }
                         },
-                        "description": "Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
+                        "description": "Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event); etkinlik bu sırada başkasınca art arda değiştirildi, hiçbir şey yazılmadı (event_changed): yeniden okuyup gönderin"
                     },
                     "413": {
                         "content": {

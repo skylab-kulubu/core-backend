@@ -150,6 +150,7 @@ when the request cannot be decoded. Copying also uses `invalid_id` with
 | 400 | `event_status_invalid` | A new Event can be `draft` or `published`. An empty or omitted status defaults to `published`. |
 | 400 | `feedback_mode_invalid` | Creation accepts the feedback modes below. An empty mode defaults to `event`. |
 | 400 | `entry_mode_invalid` | Creation accepts the entry modes below. |
+| 400 | `event_dates_invalid` | `endDate` is before `startDate`. |
 | 400 | `copy_fields_required` | A copy needs a nonzero `id`, a nonblank `name` and a `startDate`. |
 
 ## Event edits and cancellation
@@ -165,6 +166,8 @@ without repeating the submitted value.
 | 400 | `field_not_nullable` | `field` | a field listed below was explicitly set to null |
 | 400 | `feedback_mode_invalid` | | `feedbackMode` must be `event`, `per_session` or `event_with_sessions` |
 | 400 | `entry_mode_invalid` | | `entryMode` must be `per_session`, `venue` or null (automatic) |
+| 400 | `event_dates_invalid` | | the edit changes a date and `endDate` would be before `startDate` |
+| 409 | `event_changed` | | other edits kept changing the Event while this one was being checked; nothing was written: read the Event again and send the edit again ([event-updates.md](event-updates.md#two-edits-at-once)) |
 | 400 | `cancel_reason_too_long` | `max`: 500 | `reason` on cancellation or `cancelReason` on edit exceeds 500 Unicode code points after trimming surrounding whitespace |
 
 The fields that reject null with `field_not_nullable` are `ranked`,

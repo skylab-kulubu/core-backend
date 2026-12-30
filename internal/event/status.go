@@ -23,6 +23,9 @@ var (
 	// ErrCancelled refuses what a cancelled Event no longer allows (problem
 	// code event_cancelled).
 	ErrCancelled = fmt.Errorf("event: cancelled: %w", ErrConflict)
+	// ErrChanged: other writes kept changing the Event while this update
+	// was being decided (updateAttempts); nothing of it is written.
+	ErrChanged = fmt.Errorf("event: changed meanwhile: %w", ErrConflict)
 	// ErrRegistrationClosed refuses a self application while applying is
 	// not open (RegistrationOpenAt): problem code registration_closed.
 	ErrRegistrationClosed = fmt.Errorf("event: registration closed: %w", ErrConflict)
