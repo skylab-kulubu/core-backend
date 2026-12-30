@@ -300,11 +300,15 @@ func reservedAlias(alias string) bool {
 
 var schemePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 
+// escapePattern finds an escape (%20), or a % that starts none.
+var escapePattern = regexp.MustCompile(`%([0-9A-Fa-f]{2})?`)
+
 // normalizeTarget is the web address a link goes to: as it was written, with
 // https:// in front when it names no scheme. A code printed for "etkinlik
 // formu" or mailto:… would open nothing, so only an http(s) address with a
 // host is taken: a name with a dot in it, an address, or localhost (a
-// developer's own Forms).
+// developer's own Forms). A % that starts no escape (…/100%) is taken as a
+// browser takes it, though url.Parse refuses it.
 func normalizeTarget(raw string) (string, error) {
 	target := strings.TrimSpace(raw)
 	if target == "" {
@@ -316,7 +320,12 @@ func normalizeTarget(raw string) (string, error) {
 	} else {
 		target = strings.ToLower(scheme) + target[len(scheme):]
 	}
-	u, err := url.Parse(target)
+	u, err := url.Parse(escapePattern.ReplaceAllStringFunc(target, func(escape string) string {
+		if escape == "%" {
+			return "%25"
+		}
+		return escape
+	}))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !linkHost(u.Hostname()) {
 		return "", &InvalidError{Reason: ReasonURLInvalid}
 	}
@@ -328,6 +337,9 @@ func normalizeTarget(raw string) (string, error) {
 }
 
 func linkHost(host string) bool {
+	if strings.Contains(host, "%") {
+		return false
+	}
 	return strings.Contains(strings.Trim(host, "."), ".") || strings.Contains(host, ":") || strings.EqualFold(host, "localhost")
 }
 

@@ -376,6 +376,8 @@ func TestService_TargetIsAWebAddress(t *testing.T) {
 		"https://ad:sifre@example.com/":          "https://ad:sifre@example.com/",
 		"http://localhost:3000/form":             "http://localhost:3000/form",
 		"http://[2001:db8::1]/":                  "http://[2001:db8::1]/",
+		"https://site.com/100%":                  "https://site.com/100%",
+		"site.com/%zz/a%20b?q=100%#%":            "https://site.com/%zz/a%20b?q=100%#%",
 	} {
 		link, err := svc.Create(ctx, owner, given, "")
 		if err != nil || link.URL != want {
@@ -386,6 +388,7 @@ func TestService_TargetIsAWebAddress(t *testing.T) {
 		"etkinlik formu", "etkinlik", "mailto:a@b.com", "a@b.com", "tel:+902120000000",
 		"javascript:alert(1)", "ftp://example.com/x", "https://", "https:///yol", "https:/example.com",
 		"https://etkinlik formu", "https://.", "https://example.com\n/x",
+		"100%", "https://site%.com/",
 	} {
 		_, err := svc.Create(ctx, owner, given, "")
 		var invalid *InvalidError
