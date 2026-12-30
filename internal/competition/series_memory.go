@@ -101,8 +101,9 @@ func (s *MemoryStore) UpdateSeries(_ context.Context, id uuid.UUID, in SeriesInp
 		if err != nil || !slices.Contains(fields, "aggregation") {
 			return sr, fields, err
 		}
+		// No Event cancels its Competitions here: one that is does not come back.
 		for _, c := range s.competitions {
-			if c.seriesAggregation = sr.Aggregation; sameSeries(c.SeriesID, &id) && c.breaksSeries() {
+			if c.seriesAggregation = sr.Aggregation; sameSeries(c.SeriesID, &id) && c.Status != StatusCancelled && c.breaksSeries() {
 				return Series{}, nil, ErrSeriesAddsScores
 			}
 		}

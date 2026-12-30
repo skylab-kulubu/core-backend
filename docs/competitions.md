@@ -1502,13 +1502,13 @@ Series that adds scores up (`competition_invalid`, `series_needs_rank_points`):
 take `rank_points`. Its result comes from it when the last Stage alone decides
 and is scored so, or when a weighted sum takes such a Stage's scores as they are
 (`none`). It is checked when the Competition is put in, when its Stages or its
-`composite` change, and when the Series' `aggregation` changes, archived and
-cancelled Competitions counted, since they may come back. How the Stages are
-scored now is what is checked: a version published by `zscore` before a change
-counts as it is until the next one is published. A Series that already has such a
-Competition is read as before, and everything else about the two can still
-change. A score below 0 that an organizer types in, or a penalty makes, is taken
-as it is.
+`composite` change, and when the Series' `aggregation` changes. Archived
+Competitions and those cancelled with their Event count then, since they may
+come back; one cancelled on its own does not. How the Stages are scored now is
+what is checked: a version published by `zscore` before a change counts as it is
+until the next one is published. A Series that already has such a Competition is
+read as before, and everything else about the two can still change. A score
+below 0 that an organizer types in, or a penalty makes, is taken as it is.
 
 **What counts:** the last published version of each Competition in the Series
 that is not archived nor cancelled, whose Event is published and not

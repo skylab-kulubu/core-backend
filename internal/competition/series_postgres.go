@@ -162,8 +162,11 @@ func (s *PostgresStore) UpdateSeries(ctx context.Context, id uuid.UUID, in Serie
 		if err != nil || !slices.Contains(fields, "aggregation") {
 			return fields, err
 		}
-		// Read with the new rule. An archived or cancelled one may come back.
-		rows, err := tx.Query(ctx, `SELECT `+competitionCols+` FROM competitions WHERE series_id = $1`, id)
+		// Read with the new rule. An archived one may come back, and one that
+		// its Event cancelled; one cancelled on its own does not, and can
+		// neither be scored otherwise nor taken out.
+		rows, err := tx.Query(ctx, `SELECT `+competitionCols+` FROM competitions
+			WHERE series_id = $1 AND (status <> 'cancelled' OR cancelled_with_event_at IS NOT NULL)`, id)
 		if err != nil {
 			return nil, err
 		}

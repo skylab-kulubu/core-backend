@@ -156,6 +156,50 @@ func TestSeriesRuleReadsArchivedCompetitions(t *testing.T) {
 	wantErr(t, "sum", s.adds(t, competition.AggregateSum), competition.ErrSeriesAddsScores)
 }
 
+// One cancelled on its own never comes back, and can neither be scored otherwise
+// nor taken out: the Series is free of it.
+func runSeriesRulePastCancelled(t *testing.T, f fixture) inSeries {
+	t.Helper()
+	s := newInSeries(t, f)
+	for _, step := range []struct {
+		what string
+		do   func() error
+	}{
+		{"places", func() error { return s.adds(t, competition.AggregateRankPoints) }},
+		{"z-scores", func() error { return s.judged(t, s.stage, "zscore") }},
+		{"attach", func() error { return s.attach(t) }},
+		{"cancel", func() error {
+			_, err := s.svc.Cancel(t.Context(), agcLeader, s.id, "Salon yok")
+			return err
+		}},
+		{"sum", func() error { return s.adds(t, competition.AggregateSum) }},
+	} {
+		if err := step.do(); err != nil {
+			t.Fatalf("%s: %v", step.what, err)
+		}
+	}
+	return s
+}
+
+func TestServiceSeriesRulePastCancelled(t *testing.T) {
+	t.Parallel()
+	runSeriesRulePastCancelled(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresSeriesRulePastCancelled(t *testing.T) {
+	f, pool := postgresFixture(t)
+	s := runSeriesRulePastCancelled(t, f)
+
+	// Cancelled with its Event it may come back.
+	if err := s.adds(t, competition.AggregateRankPoints); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `UPDATE competitions SET cancelled_with_event_at = now(), status_before_event_cancel = 'draft' WHERE id = $1`, s.id); err != nil {
+		t.Fatal(err)
+	}
+	wantErr(t, "sum", s.adds(t, competition.AggregateSum), competition.ErrSeriesAddsScores)
+}
+
 // A Series that already adds z-scores up is read and edited as before; only
 // choosing such a rule again is refused.
 func TestPostgresAnOldSeriesOfZScoresIsRead(t *testing.T) {
