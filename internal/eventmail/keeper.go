@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
-	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 const (
@@ -28,7 +27,8 @@ const (
 
 // ListedEvent is a current Event with a list in SkyNotify. State changes
 // whenever who belongs on the list does: a Ticket is written, cancelled or
-// restored, a holder's address changes, or the Event gets another list.
+// restored, a holder's address changes, their account's erasure begins, or
+// the Event gets another list.
 type ListedEvent struct {
 	EventID    uuid.UUID
 	MailListID uuid.UUID
@@ -69,7 +69,7 @@ type keptList struct {
 	retryAt time.Time
 }
 
-func NewKeeper(events ListedEvents, tickets ticket.Store, users user.Store, lists mail.Lists, lock Lock) *Keeper {
+func NewKeeper(events ListedEvents, tickets ticket.Store, users Users, lists mail.Lists, lock Lock) *Keeper {
 	return &Keeper{
 		events: events, lock: lock, now: time.Now,
 		svc: &service{tickets: tickets, users: users, lists: lists},
@@ -156,10 +156,14 @@ func NewPostgresListedEvents(pool *pgxpool.Pool) *PostgresListedEvents {
 	return &PostgresListedEvents{pool: pool}
 }
 
-// ListedEvents digests the addresses RecipientsFromTickets would put on each
+// ListedEvents digests the addresses service.recipients would put on each
 // list. The end is event.Event.EndsAt; an undated Event never ends.
 func (s *PostgresListedEvents) ListedEvents(ctx context.Context, now time.Time) ([]ListedEvent, error) {
 	rows, err := s.pool.Query(ctx, `
+		WITH erasing AS (
+			SELECT lower(trim(a)) AS email FROM users, unnest(ARRAY[email, school_email]) a
+			WHERE account_state = 'deletion_pending' AND trim(a) <> ''
+		)
 		SELECT e.id, e.mail_list_id, e.mail_list_id::text || ' ' || count(DISTINCT a.email) || ' ' ||
 			COALESCE(encode(sha256(convert_to(string_agg(DISTINCT a.email, E'\n' ORDER BY a.email), 'UTF8')), 'hex'), '')
 		FROM events e
@@ -167,6 +171,8 @@ func (s *PostgresListedEvents) ListedEvents(ctx context.Context, now time.Time) 
 			SELECT NULLIF(lower(trim(CASE WHEN t.ticket_type = 'GUEST' THEN t.guest_email ELSE u.email END)), '') AS email
 			FROM tickets t LEFT JOIN users u ON u.id = t.owner_id
 			WHERE t.event_id = e.id AND t.status = 'active'
+			  AND (t.owner_id IS NULL OR u.account_state = 'active')
+			  AND (t.ticket_type <> 'GUEST' OR lower(trim(t.guest_email)) NOT IN (SELECT email FROM erasing))
 		) a ON true
 		WHERE e.mail_list_id IS NOT NULL AND e.archived_at IS NULL
 		  AND COALESCE(e.end_date, e.start_date + interval '24 hours', 'infinity') > $1

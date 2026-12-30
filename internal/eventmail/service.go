@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,16 +33,24 @@ type Service interface {
 	Sync(ctx context.Context, p authz.Principal, eventID uuid.UUID, ticketIDs []uuid.UUID) (Result, error)
 }
 
+// Users is what the lists read of the people (user.PostgresStore).
+type Users interface {
+	Get(ctx context.Context, id uuid.UUID) (user.User, error)
+	// ErasingAddresses are those of addresses that an account being erased
+	// holds, trimmed and lower case.
+	ErasingAddresses(ctx context.Context, addresses []string) ([]string, error)
+}
+
 type service struct {
 	events    event.Store
 	tickets   ticket.Store
-	users     user.Store
+	users     Users
 	lists     mail.Lists
 	authz     authz.Authorizer
 	snapshots SnapshotStore
 }
 
-func New(events event.Store, tickets ticket.Store, users user.Store, lists mail.Lists, az authz.Authorizer, snapshots ...SnapshotStore) Service {
+func New(events event.Store, tickets ticket.Store, users Users, lists mail.Lists, az authz.Authorizer, snapshots ...SnapshotStore) Service {
 	var snapshotStore SnapshotStore
 	if len(snapshots) > 0 {
 		snapshotStore = snapshots[0]
@@ -119,7 +128,9 @@ func (s *service) Sync(ctx context.Context, p authz.Principal, eventID uuid.UUID
 }
 
 // recipients is who holds an active Ticket of the Event now, or one of the
-// Tickets named.
+// Tickets named. An account that is not active (being erased, erased) is
+// left out, as in the Event's other mails, and so is a guest Ticket under its
+// address: SkyNotify erases the person too, and a sync may not put them back.
 func (s *service) recipients(ctx context.Context, eventID uuid.UUID, ticketIDs []uuid.UUID) ([]Recipient, error) {
 	rows, err := s.tickets.ListByEvent(ctx, eventID)
 	if err != nil {
@@ -148,14 +159,44 @@ func (s *service) recipients(ctx context.Context, eventID uuid.UUID, ticketIDs [
 		}
 		u, err := s.users.Get(ctx, *row.OwnerID)
 		if err != nil {
-			if errors.Is(err, user.ErrNotFound) {
+			if errors.Is(err, user.ErrNotFound) || errors.Is(err, user.ErrAccountBlocked) {
 				continue
 			}
 			return nil, err
 		}
-		people[u.ID] = u
+		if u.AccountState == user.AccountActive {
+			people[u.ID] = u
+		}
+	}
+	var guests []string
+	for _, row := range rows {
+		if row.TicketType == ticket.Guest {
+			guests = append(guests, normalAddress(row.GuestEmail))
+		}
+	}
+	if len(guests) > 0 {
+		erasing, err := s.users.ErasingAddresses(ctx, guests)
+		if err != nil {
+			return nil, err
+		}
+		rows = slices.DeleteFunc(rows, func(row ticket.Ticket) bool {
+			if row.TicketType != ticket.Guest {
+				return false
+			}
+			if row.OwnerID != nil {
+				// Linked to an account (docs/guest-account-links.md).
+				if _, active := people[*row.OwnerID]; !active {
+					return true
+				}
+			}
+			return slices.Contains(erasing, normalAddress(row.GuestEmail))
+		})
 	}
 	return RecipientsFromTickets(rows, people), nil
+}
+
+func normalAddress(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
 }
 
 // mirrorRounds bounds how often mirror starts over while the Tickets keep

@@ -21,6 +21,7 @@ import (
 type listedEvents struct {
 	events  *event.MemoryStore
 	tickets *ticket.MemoryStore
+	users   *user.MemoryStore
 	ids     []uuid.UUID
 }
 
@@ -31,12 +32,12 @@ func (l *listedEvents) ListedEvents(ctx context.Context, now time.Time) ([]Liste
 		if err != nil || ev.MailListID == nil || ev.EndedAt(now) {
 			continue
 		}
-		rows, err := l.tickets.ListByEvent(ctx, id)
+		people, err := (&service{tickets: l.tickets, users: l.users}).recipients(ctx, id, nil)
 		if err != nil {
 			return nil, err
 		}
 		state := ev.MailListID.String()
-		for _, r := range RecipientsFromTickets(rows, nil) {
+		for _, r := range people {
 			state += " " + r.Email
 		}
 		out = append(out, ListedEvent{EventID: id, MailListID: *ev.MailListID, State: state})
@@ -106,7 +107,7 @@ func newKeeperFixture(t *testing.T) *keeperFixture {
 		t.Fatal(err)
 	}
 	f.list = result.MailListID
-	f.listed = &listedEvents{events: f.events, tickets: f.tickets, ids: []uuid.UUID{ev.ID}}
+	f.listed = &listedEvents{events: f.events, tickets: f.tickets, users: f.users, ids: []uuid.UUID{ev.ID}}
 	f.keeper = NewKeeper(f.listed, f.tickets, f.users, f.lists, f.lock)
 	f.keeper.now = func() time.Time { return f.now }
 	return f
@@ -172,6 +173,57 @@ func TestKeeperFollowsTheTickets(t *testing.T) {
 	}
 	f.keep()
 	f.wantOnList(f.list, "ada", "alan", "grace")
+}
+
+// account makes one, whose address name's Tickets have.
+func (f *keeperFixture) account(name string) uuid.UUID {
+	f.t.Helper()
+	id := uuid.New()
+	if _, _, err := user.NewService(f.users).Ensure(f.t.Context(), id, user.Profile{Email: name + "@example.com", FirstName: name}); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+// Someone whose erasure began is taken off the list and put back by nothing:
+// not by a pass, not by the first pass after a start, not by the panel. grace
+// holds a registered Ticket and a guest one, linus only a guest one under his
+// account's address.
+func TestAPersonBeingErasedIsOnNoList(t *testing.T) {
+	t.Parallel()
+	f := newKeeperFixture(t)
+	grace, linus, alan := f.account("grace"), f.account("linus"), f.account("alan")
+	for _, id := range []uuid.UUID{grace, alan} {
+		if _, err := f.tickets.Create(t.Context(), ticket.Ticket{EventID: f.ev.ID, TicketType: ticket.Registered, OwnerID: &id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	graceAsGuest := f.register("Grace")
+	f.register("linus")
+	f.keep()
+	f.wantOnList(f.list, "ada", "alan", "grace", "linus")
+
+	for _, id := range []uuid.UUID{grace, linus} {
+		if _, err := f.users.RequestDeletion(t.Context(), id, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.keep()
+	f.wantOnList(f.list, "ada", "alan")
+
+	// Core starts again: every list is synced once.
+	f.register("ece")
+	f.keeper = NewKeeper(f.listed, f.tickets, f.users, f.lists, f.lock)
+	f.keep()
+	f.wantOnList(f.list, "ada", "alan", "ece")
+
+	if _, err := f.service().Sync(t.Context(), mailLeader(), f.ev.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.wantOnList(f.list, "ada", "alan", "ece")
+	if _, err := f.service().Sync(t.Context(), mailLeader(), f.ev.ID, []uuid.UUID{graceAsGuest.ID}); !errors.Is(err, ErrNoRecipients) {
+		t.Fatalf("a list of the person's Ticket alone: err %v", err)
+	}
 }
 
 // However many register between two passes, the list is synced once.

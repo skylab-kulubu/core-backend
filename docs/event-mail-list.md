@@ -25,8 +25,11 @@ Errors: [problem-codes.md](problem-codes.md#event-mail-list).
   SkyNotify.
 - **What changed.** The query digests the addresses of each Event's active
   Tickets. A Ticket opened, cancelled or restored, a waiting person promoted,
-  or a member's address changed gives another digest, and only then is the list
-  read and written. However many people register in a minute, that is one sync.
+  a member's address changed or an erasure begun gives another digest, and only
+  then is the list read and written. However many people register in a minute, that is one sync.
+- **Who is left out.** A person whose account is being erased or is erased, and
+  a guest Ticket under that account's e-mail or school e-mail: a sync does not
+  put back whom SkyNotify erases. The panel's request leaves them out too.
 - **One replica at a time**, under a PostgreSQL advisory lock. The digests are
   kept in memory, so the first pass after a start, or on another replica, syncs
   every list once.
@@ -42,8 +45,8 @@ Errors: [problem-codes.md](problem-codes.md#event-mail-list).
   panel makes a new one.
 
 Whoever does not hold an active Ticket is taken off, **also someone added to
-this list by hand in SkyNotify**. To write to other people too, use a list of
-their own.
+this list by hand in SkyNotify**; a Ticket holder taken off by hand comes back
+at the next sync. To write to other people too, use a list of their own.
 
 A mail scheduled for a minute in which people register may miss the last
 minute's changes.

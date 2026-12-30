@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/sessionlock"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestPostgresListedEvents(t *testing.T) {
@@ -88,6 +89,26 @@ func TestPostgresListedEvents(t *testing.T) {
 	changed("a Ticket is active again", true)
 	exec(`UPDATE tickets SET guest_email = 'ada@example.com' WHERE id = $1`, guest)
 	changed("an address's case changes", false)
+
+	// An account being erased leaves with its Ticket, and a guest Ticket
+	// under its address with it.
+	store := user.NewPostgresStore(pool)
+	exec(`UPDATE users SET school_email = 'Ada@example.com' WHERE id = $1`, member)
+	changed("a school address", false)
+	addresses := []string{"ada@example.com", "hopper@example.com", "other@example.com"}
+	if got, err := store.ErasingAddresses(ctx, addresses); err != nil || len(got) != 0 {
+		t.Fatalf("erasing %v err %v", got, err)
+	}
+	if _, err := store.RequestDeletion(ctx, member, nil); err != nil {
+		t.Fatal(err)
+	}
+	changed("an erasure begins", true)
+	if last != first[current] {
+		t.Fatalf("the person is still counted: %s", last)
+	}
+	if got, err := store.ErasingAddresses(ctx, addresses); err != nil || len(got) != 2 {
+		t.Fatalf("erasing %v err %v", got, err)
+	}
 }
 
 // Two replicas: one keeps the lists, the other takes over when it stops.
