@@ -353,7 +353,7 @@ func (h *SkyPassHandler) Verify(c fiber.Ctx) error {
 // from whatever the door scanned (docs/ticket-qr.md).
 //
 //	@Summary		Kapıda tarananla yoklama al
-//	@Description	Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin bitişinden bir gün sonra kapı görevlisine, ekip taramasıyla gelene ve yalnız ticket:validate taşıyana kapanır (reason event_ended); etkinliği düzenleyebilen ya da bilet verebilen kişi kullanmayı sürdürür.
 //	@ID				scanCheckIn
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -365,7 +365,7 @@ func (h *SkyPassHandler) Verify(c fiber.Ctx) error {
 //	@Success		201			{object}	ticket.CheckIn
 //	@Failure		400			{object}	openapi.Problem	"Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz, oturum biletin etkinliğinde değil (session_not_in_event)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed; reason: event_not_published, event_cancelled, event_ended)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
 //	@Failure		410			{object}	openapi.Problem	"Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
@@ -434,7 +434,7 @@ func (h *SkyPassHandler) CheckInSession(c fiber.Ctx) error {
 // sky-app calls, kept as is.
 //
 //	@Summary		Kapıda tarananla yoklama al (eski ad)
-//	@Description	POST /sessions/{sessionId}/check-in/scan'in eski adı: yayımlanmış sky-app bunu çağırıyor; yeni istemci check-in/scan kullanır. Davranış aynı. Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	POST /sessions/{sessionId}/check-in/scan'in eski adı: yayımlanmış sky-app bunu çağırıyor; yeni istemci check-in/scan kullanır. Davranış aynı. Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin bitişinden bir gün sonra kapı görevlisine, ekip taramasıyla gelene ve yalnız ticket:validate taşıyana kapanır (reason event_ended); etkinliği düzenleyebilen ya da bilet verebilen kişi kullanmayı sürdürür.
 //	@ID				checkInBySkyPass
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -447,7 +447,7 @@ func (h *SkyPassHandler) CheckInSession(c fiber.Ctx) error {
 //	@Success		201			{object}	ticket.CheckIn
 //	@Failure		400			{object}	openapi.Problem	"Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz, oturum biletin etkinliğinde değil (session_not_in_event)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed; reason: event_not_published, event_cancelled, event_ended)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
 //	@Failure		410			{object}	openapi.Problem	"Bilet yenilenmiş; eski QR (ticket_qr_superseded)"

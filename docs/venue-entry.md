@@ -186,6 +186,9 @@ by it, apart from the day's entries (`GET /v1/events/{id}/entries`).
 Another `kind` is `400 invalid_query` (`param: "kind"`). Without it the
 answer is as above (sky-app reads it).
 
+Who works the door alone reads it, and writes at the Session's door, until a
+day after the Event's end ([ticket-qr.md](ticket-qr.md#the-doors-end)).
+
 ## sky-app
 
 - Today's sky-app picks a Session and calls `check-in/scan`; nothing breaks.

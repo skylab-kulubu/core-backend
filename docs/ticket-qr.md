@@ -51,7 +51,9 @@ The order, as for SkyPass:
 
 1. No such Session: `404`. The scanner may not take check-ins at this
    Event's door (door staff, the owning team's leaders, Privileged, team
-   door scan): `403`. A draft or cancelled Event: `403 session_closed`.
+   door scan): `403`. A draft or cancelled Event: `403 session_closed`,
+   and over a day after the Event's end too for who works the door alone
+   ([The door's end](#the-doors-end)).
    All before the code is read, so a refusal says nothing about the holder.
 2. The signature, with the Ticket QR key: any failure is `401
    ticket_qr_invalid` (another key, the SkyPass key, a changed body).
@@ -59,7 +61,8 @@ The order, as for SkyPass:
    holder (an erased person's Ticket is not): otherwise `404`.
 4. The expiry, **by the Event's dates now**, not by the code's `exp`: an
    Event moved later keeps the codes already sent working; an Event moved
-   earlier ends them earlier. Past it: `401 ticket_qr_expired`.
+   earlier ends them earlier. Past it: `401 ticket_qr_expired`, for who
+   still gets past step 1 then.
 5. `qv` must be the Ticket's QR version: otherwise `410
    ticket_qr_superseded`.
 6. The Ticket must be active: a cancelled one is `409 ticket_cancelled`, one
@@ -82,7 +85,7 @@ The order, as for SkyPass:
 | 404 | | another Event's Ticket, or none | "Bu etkinliğe kaydı yok" |
 | 401 | `ticket_qr_invalid`, `ticket_qr_expired` | not core's code, or past its Event | "Kodun süresi dolmuş" |
 | 410 | `ticket_qr_superseded` | the link was renewed; `detail`: "Bu bilet yenilenmiş; kişiden son postadaki bileti açmasını iste." | `detail`; sky-app shows its general error message today |
-| 403 | `session_closed` | draft or cancelled Event | as today |
+| 403 | `session_closed` | draft or cancelled Event, or one that ended over a day ago (`reason`: `event_not_published`, `event_cancelled`, `event_ended`) | as today |
 | 403 | | this scanner may not take check-ins here | as today |
 
 **Today's sky-app already sends the code; the 409 texts need a change (see b).** Its scanner sends a code only when
@@ -113,13 +116,37 @@ Ticket of the Event has falls through to them. `GET
 is not a credential: it never writes a check-in by itself, only staff at the
 desk do.
 
+## The door's end
+
+A Session's door closes with the Event's own door
+([venue-entry.md](venue-entry.md)): a day after the Event's end, by its
+dates now (its end date, else a day after its start; an Event without dates
+has no end). A Session's own times do not move it, so a postponed Event's
+door stays open with the Event.
+
+From then on, who works the door alone (door staff, the owning team's
+members through its door scan, the `ticket:validate` role) gets `403
+session_closed` with `reason: "event_ended"` from every route of the
+Session's door: the scan, the resolve, the check-in and its taking back,
+the Session QR and the Session's check-in list. `GET
+/v1/events/{id}/door-attendees` names the Event, so it answers as the
+Event's door does: `403 event_closed` with the same `reason`. Nothing is
+written.
+
+Who runs the Event still corrects its attendance afterwards: its organizer
+teams' Leaders, a Co-organizer person, whoever edits the Event or gives out
+its Tickets, ADMIN and YK. A scan the door sends later is judged at the
+moment it was taken ([offline-door.md](offline-door.md)).
+
 ## Taking a check-in back: `DELETE /v1/tickets/{ticketId}/sessions/{sessionId}/check-in`
 
 The desk corrects a check-in written on the wrong Ticket. Who may take
 check-ins at the Event's door may take one back (door staff of the Event,
 who manages it, the owning team's members when its door scan is on), while
 the door takes check-ins: a cancelled Event or a draft is refused as the
-check-in is (`403 session_closed`; a draft is `404` to who may not see it).
+check-in is (`403 session_closed`; a draft is `404` to who may not see it),
+and over a day after the Event's end only who runs it takes one back
+([The door's end](#the-doors-end)).
 `204` with no body when the check-in is gone; `404` when the Ticket has none
 at the Session, or no such Ticket or Session; `400` for a Session of another
 Event; `403` for anyone else. The row is deleted: the Session's

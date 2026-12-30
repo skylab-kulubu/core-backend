@@ -1,0 +1,213 @@
+package ticket_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/doorqr"
+	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
+)
+
+// endedDoor is newUndoFixture with an Event that ended ago before now and a
+// Session dated sessionAgo before now.
+func endedDoor(t *testing.T, ago, sessionAgo time.Duration) undoFixture {
+	t.Helper()
+	ctx := context.Background()
+	f := newUndoFixture(t, event.StatusPublished)
+	end := time.Now().Add(-ago)
+	start := end.Add(-3 * time.Hour)
+	f.ev.StartDate, f.ev.EndDate = &start, &end
+	ev, err := f.events.Update(ctx, f.ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ev = ev
+	from, until := time.Now().Add(-sessionAgo-time.Hour), time.Now().Add(-sessionAgo)
+	f.sess.StartTime, f.sess.EndTime = &from, &until
+	if f.sess, err = f.events.UpdateSession(ctx, f.sess); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// sessionDoorCalls are the Session door's calls, each on a Ticket that is
+// checked in for the ones that take it back.
+func sessionDoorCalls(ctx context.Context, t *testing.T, f undoFixture, p authz.Principal) map[string]error {
+	t.Helper()
+	out := map[string]error{}
+	_, out["check in"] = f.svc.CheckIn(ctx, p, f.tk.ID, f.sess.ID)
+	_, _ = f.tickets.RemoveCheckIn(ctx, f.tk.ID, f.sess.ID, nil)
+	_, out["resolve"] = f.svc.ResolveAndCheckIn(ctx, p, f.sess.ID, ticket.DoorCheckInTarget{Query: "ada@example.com"})
+	_, _ = f.tickets.RemoveCheckIn(ctx, f.tk.ID, f.sess.ID, nil)
+	add := func() ticket.CheckIn {
+		ci, err := f.tickets.AddCheckIn(ctx, ticket.CheckIn{TicketID: f.tk.ID, SessionID: f.sess.ID, EventDayID: f.day.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ci
+	}
+	add()
+	out["undo"] = f.svc.UndoCheckIn(ctx, p, f.tk.ID, f.sess.ID)
+	_, _ = f.tickets.RemoveCheckIn(ctx, f.tk.ID, f.sess.ID, nil)
+	out["undo by id"] = f.svc.UndoCheckInByID(ctx, p, f.sess.ID, add().ID)
+	_, _ = f.tickets.RemoveCheckIn(ctx, f.tk.ID, f.sess.ID, nil)
+	out["authorize a scan"] = f.svc.AuthorizeSessionDoor(ctx, p, f.sess.ID)
+	_, out["door activity"] = f.svc.DoorActivity(ctx, p, f.sess.ID)
+	_, out["session check-ins"] = f.svc.SessionCheckIns(ctx, p, f.sess.ID)
+	return out
+}
+
+// Who works the door alone (door staff, a member through the Team door
+// scan, the ticket:validate role) works a Session's door until a day after
+// the Event's end, as the Event's door; who runs the Event corrects its
+// attendance after that too.
+func TestSessionDoorClosesForDoorStaffADayAfterTheEnd(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	coPerson := authz.Principal{ID: uuid.NewString()}
+	for name, tc := range map[string]struct {
+		ago    time.Duration
+		p      func(undoFixture) authz.Principal
+		closed bool
+	}{
+		"door staff within the day":  {23 * time.Hour, func(f undoFixture) authz.Principal { return f.staff }, false},
+		"door staff after it":        {25 * time.Hour, func(f undoFixture) authz.Principal { return f.staff }, true},
+		"the Leader weeks later":     {21 * 24 * time.Hour, func(undoFixture) authz.Principal { return weblabLead }, false},
+		"YK weeks later":             {21 * 24 * time.Hour, func(undoFixture) authz.Principal { return authz.Principal{ID: "yk", Groups: []string{"/UYELER/YK"}} }, false},
+		"a Co-organizer weeks later": {21 * 24 * time.Hour, func(undoFixture) authz.Principal { return coPerson }, false},
+		"door staff who also leads": {21 * 24 * time.Hour, func(f undoFixture) authz.Principal {
+			return authz.Principal{ID: f.staff.ID, Groups: weblabLead.Groups}
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := endedDoor(t, tc.ago, tc.ago)
+			if tc.p(f).ID == coPerson.ID {
+				if _, err := f.events.SetCoOrganizers(ctx, event.CoOrganizersWrite{
+					EventID: f.ev.ID, OwnerTeam: f.ev.OwnerTeam, People: []uuid.UUID{uuid.MustParse(coPerson.ID)},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for call, err := range sessionDoorCalls(ctx, t, f, tc.p(f)) {
+				if !tc.closed && err != nil {
+					t.Errorf("%s: %v", call, err)
+				}
+				if tc.closed && (!errors.Is(err, ticket.ErrSessionClosed) || !errors.Is(err, event.ErrEnded)) {
+					t.Errorf("%s: %v, want the Session closed, the Event ended", call, err)
+				}
+			}
+			_, err := f.svc.SearchDoorAttendees(ctx, tc.p(f), f.ev.ID, "ada")
+			var closed *ticket.EventClosedError
+			if !tc.closed && err != nil {
+				t.Errorf("attendees: %v", err)
+			}
+			if tc.closed && (!errors.As(err, &closed) || closed.Reason != "event_ended") {
+				t.Errorf("attendees: %v, want event_ended", err)
+			}
+		})
+	}
+}
+
+// The Team door scan and the ticket:validate role open the door alone, so
+// they close with it; a member of a team whose members edit its Events
+// (GECEKODU) is one of who runs the Event.
+func TestSessionDoorEndForTeamScanAndTheDoorRole(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	policy := authz.DefaultPolicy()
+	policy.RoleMode = authz.RoleModeBoth
+	for name, tc := range map[string]struct {
+		team string
+		p    authz.Principal
+		want error
+	}{
+		"a member through the Team door scan": {"WEBLAB", authz.Principal{ID: "wm", Groups: []string{"/UYELER/ARGE/WEBLAB"}}, ticket.ErrSessionEnded},
+		"the ticket:validate role":            {"WEBLAB", authz.Principal{ID: "tv", Roles: []string{authz.RoleTicketValidate}}, ticket.ErrSessionEnded},
+		"the event:manage and door roles":     {"WEBLAB", authz.Principal{ID: "em", Roles: []string{authz.RoleTicketValidate, authz.RoleEventManage}}, nil},
+		"a GECEKODU member":                   {"GECEKODU", authz.Principal{ID: "gm", Groups: []string{"/UYELER/ORGANIZASYON/GECEKODU"}}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := identity.NewMemory()
+			scan := map[string]string{"team_door_scan": "true"}
+			dir.PutGroup(identity.Group{ID: "g-weblab", Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB", Attributes: scan})
+			dir.PutGroup(identity.Group{ID: "g-gecekodu", Name: "GECEKODU", Path: "/UYELER/ORGANIZASYON/GECEKODU", Attributes: scan})
+			f := endedDoor(t, 30*time.Hour, 30*time.Hour)
+			f.ev.OwnerTeam = tc.team
+			if _, err := f.events.Update(ctx, f.ev); err != nil {
+				t.Fatal(err)
+			}
+			svc := ticket.NewService(f.tickets, f.events, authz.NewAuthorizer(policy), dir)
+			if _, err := svc.CheckIn(ctx, tc.p, f.tk.ID, f.sess.ID); !errors.Is(err, tc.want) {
+				t.Fatalf("%v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+// A closed door takes nothing back and writes nothing.
+func TestSessionDoorAfterTheEndChangesNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := endedDoor(t, 30*time.Hour, 30*time.Hour)
+	if _, err := f.svc.CheckIn(ctx, f.staff, f.tk.ID, f.sess.ID); !errors.Is(err, ticket.ErrSessionEnded) {
+		t.Fatalf("check in: %v", err)
+	}
+	if ok, _ := f.tickets.HasCheckIn(ctx, f.tk.ID, f.sess.ID); ok {
+		t.Fatal("a check-in was written")
+	}
+	if _, err := f.svc.CheckIn(ctx, weblabLead, f.tk.ID, f.sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.UndoCheckIn(ctx, f.staff, f.tk.ID, f.sess.ID); !errors.Is(err, ticket.ErrSessionEnded) {
+		t.Fatalf("undo: %v", err)
+	}
+	if ok, _ := f.tickets.HasCheckIn(ctx, f.tk.ID, f.sess.ID); !ok {
+		t.Fatal("the check-in was taken back")
+	}
+	if _, err := f.svc.MintDoorQR(ctx, f.staff, f.sess.ID, doorqr.ClassDoor); !errors.Is(err, ticket.ErrSessionClosed) {
+		t.Fatalf("door QR: %v", err)
+	}
+	// Someone with no right at the door hears no more than before.
+	if _, err := f.svc.CheckIn(ctx, otherMember, f.tk.ID, f.sess.ID); !errors.Is(err, ticket.ErrForbidden) {
+		t.Fatalf("a stranger: %v", err)
+	}
+}
+
+// The limit is the Event's own end: a postponed Event whose Session kept
+// its old date keeps its door, and an undated Event never closes it.
+func TestSessionDoorEndIsTheEventsOwn(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	postponed := endedDoor(t, -5*24*time.Hour, 10*24*time.Hour)
+	if _, err := postponed.svc.CheckIn(ctx, postponed.staff, postponed.tk.ID, postponed.sess.ID); err != nil {
+		t.Fatalf("postponed: %v", err)
+	}
+	undated := newUndoFixture(t, event.StatusPublished)
+	if _, err := undated.svc.CheckIn(ctx, undated.staff, undated.tk.ID, undated.sess.ID); err != nil {
+		t.Fatalf("undated: %v", err)
+	}
+}
+
+// A scan an offline door sends later is judged at the moment it was taken,
+// as at the Event's door (docs/offline-door.md).
+func TestSessionDoorJudgesALateScanAtItsMoment(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := endedDoor(t, 40*time.Hour, 40*time.Hour)
+	inTime := ticket.WithScannedAt(ctx, time.Now().Add(-41*time.Hour))
+	if err := f.svc.AuthorizeSessionDoor(inTime, f.staff, f.sess.ID); err != nil {
+		t.Fatalf("taken before the end: %v", err)
+	}
+	tooLate := ticket.WithScannedAt(ctx, time.Now().Add(-10*time.Hour))
+	if err := f.svc.AuthorizeSessionDoor(tooLate, f.staff, f.sess.ID); !errors.Is(err, ticket.ErrSessionEnded) {
+		t.Fatalf("taken after the day: %v", err)
+	}
+}

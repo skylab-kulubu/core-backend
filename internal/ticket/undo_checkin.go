@@ -51,7 +51,7 @@ func (s *service) UndoCheckInByID(ctx context.Context, p authz.Principal, sessio
 }
 
 // undoCheckIn asks what CheckIn asks, in the same order: t's Event open
-// for check-ins (openForCheckIn), the caller at its door (canUseDoor), the
+// for check-ins (openForCheckIn), the caller at its door (sessionDoor), the
 // Session of that Event. Then remove must find the check-in: ErrNotFound
 // otherwise. One log line names who took back which; ids only.
 func (s *service) undoCheckIn(ctx context.Context, p authz.Principal, t Ticket, sessionID uuid.UUID, remove func() (bool, error)) error {
@@ -62,8 +62,8 @@ func (s *service) undoCheckIn(ctx context.Context, p authz.Principal, t Ticket, 
 	if err := s.openForCheckIn(&p, ev); err != nil {
 		return err
 	}
-	if !s.canUseDoor(ctx, p, ev) {
-		return ErrForbidden
+	if err := s.sessionDoor(ctx, p, ev); err != nil {
+		return err
 	}
 	if _, err := s.ticketSession(ctx, t, sessionID); err != nil {
 		return err

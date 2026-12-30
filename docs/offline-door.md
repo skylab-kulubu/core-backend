@@ -21,8 +21,10 @@ Core decides the scan **as of `scannedAt`**:
 
 - the Ticket QR's expiry (the Event's end plus a day, by its dates now)
   and a SkyPass QR's (a minute after it was shown);
-- the Event's door window (`403 event_closed` `event_ended`: an Event that
-  ended over a day before the scan);
+- the door's window: an Event that ended over a day before the scan is `403
+  event_closed` `event_ended` at the Event's door, and `403 session_closed`
+  `event_ended` at a Session's for who works the door alone
+  ([ticket-qr.md](ticket-qr.md#the-doors-end));
 - the venue day (`entryDate`, `eventDayId`: [venue-entry.md](venue-entry.md),
   "The day"), and the day of a Session with no start.
 
