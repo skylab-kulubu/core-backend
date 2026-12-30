@@ -428,7 +428,7 @@ func (s *service) PreviewAward(ctx context.Context, p authz.Principal, competiti
 		return nil, err
 	}
 	sample := PreviewData{
-		RecipientName: "Örnek Katılımcı", EventName: ev.Name, EventDates: eventDates(ev), IssueDate: time.Now().Format("02.01.2006"),
+		RecipientName: "Örnek Katılımcı", EventName: ev.Name, EventDates: eventDates(ev), IssueDate: printedDate(time.Now()),
 		OwnerTeam: ev.OwnerTeam, Serial: "ÖRNEK-2026",
 		AwardTitle: award.Title, CompetitionName: c.Name, Rank: 1, TeamName: sampleTeamName,
 	}

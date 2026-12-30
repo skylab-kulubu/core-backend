@@ -256,7 +256,7 @@ func (s *service) PublishTemplate(ctx context.Context, p authz.Principal, id uui
 		OwnerTeam:     item.OwnerTeam,
 		Serial:        "ÖRNEK-2026",
 		EventDates:    "19.09.2026 – 20.09.2026",
-		IssueDate:     time.Now().Format("02.01.2006"),
+		IssueDate:     printedDate(time.Now()),
 	}.withAwardSamples()
 	versionID := uuid.New()
 	manifest, err := s.snapshotVersionAssets(ctx, versionID, item.DraftLayout)
@@ -326,7 +326,7 @@ func (s *service) PreviewTemplate(ctx context.Context, p authz.Principal, id uui
 		sample.Serial = "ÖRNEK-2026"
 	}
 	if sample.IssueDate == "" {
-		sample.IssueDate = time.Now().Format("02.01.2006")
+		sample.IssueDate = printedDate(time.Now())
 	}
 	sample = sample.withAwardSamples()
 	return s.renderLayoutPDF(ctx, item.DraftLayout, sample, s.verifyURL(sample.Serial), s.decrypted(s.assets))
@@ -351,7 +351,7 @@ func (s *service) PreviewEvent(ctx context.Context, p authz.Principal, eventID u
 		RecipientName: "Örnek Katılımcı",
 		EventName:     ev.Name,
 		EventDates:    eventDates(ev),
-		IssueDate:     time.Now().Format("02.01.2006"),
+		IssueDate:     printedDate(time.Now()),
 		OwnerTeam:     ev.OwnerTeam,
 		Serial:        "ÖRNEK-2026",
 	}

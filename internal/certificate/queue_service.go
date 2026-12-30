@@ -493,7 +493,7 @@ func (s *service) renderCertificate(ctx context.Context, ev event.Event, item ti
 		return Certificate{}, nil, err
 	}
 	verifyURL := s.verifyURL(serial)
-	data := PreviewData{RecipientName: name, EventName: ev.Name, OwnerTeam: ev.OwnerTeam, Serial: serial, IssueDate: time.Now().Format("02.01.2006"), EventDates: eventDates(ev)}
+	data := PreviewData{RecipientName: name, EventName: ev.Name, OwnerTeam: ev.OwnerTeam, Serial: serial, IssueDate: printedDate(time.Now()), EventDates: eventDates(ev)}
 	if award != nil {
 		data.AwardTitle, data.CompetitionName, data.Rank, data.TeamName = award.Title, award.CompetitionName, award.Rank, award.TeamName
 	}
@@ -518,19 +518,6 @@ func (s *service) renderCertificate(ctx context.Context, ev event.Event, item ti
 		legacyPDF = nil
 	}
 	return cert, legacyPDF, nil
-}
-
-func eventDates(ev event.Event) string {
-	if ev.StartDate == nil && ev.EndDate == nil {
-		return ""
-	}
-	if ev.StartDate == nil {
-		return ev.EndDate.Format("02.01.2006")
-	}
-	if ev.EndDate == nil || ev.StartDate.Equal(*ev.EndDate) {
-		return ev.StartDate.Format("02.01.2006")
-	}
-	return ev.StartDate.Format("02.01.2006") + " – " + ev.EndDate.Format("02.01.2006")
 }
 
 func safeErrorCode(err error) string {
