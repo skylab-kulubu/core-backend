@@ -187,7 +187,8 @@ Another `kind` is `400 invalid_query` (`param: "kind"`). Without it the
 answer is as above (sky-app reads it).
 
 Who works the door alone reads it, and writes at the Session's door, until a
-day after the Event's end ([ticket-qr.md](ticket-qr.md#the-doors-end)).
+day after the Event and the Session have ended
+([ticket-qr.md](ticket-qr.md#the-doors-end)).
 
 ## sky-app
 

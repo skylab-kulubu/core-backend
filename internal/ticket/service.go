@@ -462,7 +462,7 @@ func (s *service) SearchDoorAttendees(
 	if err := s.seen(&p, ev); err != nil {
 		return nil, err
 	}
-	if err := s.sessionDoor(ctx, p, ev); errors.Is(err, ErrSessionEnded) {
+	if err := s.sessionDoor(ctx, p, ev, uuid.Nil); errors.Is(err, ErrSessionEnded) {
 		// The route names the Event: its door's answer.
 		return nil, &EventClosedError{Reason: "event_ended"}
 	} else if err != nil {
@@ -1416,7 +1416,7 @@ func (s *service) checkIn(ctx context.Context, p authz.Principal, ticketID, sess
 	if err := s.openForCheckIn(&p, ev); err != nil {
 		return CheckIn{}, err
 	}
-	if err := s.sessionDoor(ctx, p, ev); err != nil {
+	if err := s.sessionDoor(ctx, p, ev, sessionID); err != nil {
 		return CheckIn{}, err
 	}
 	if scan {
@@ -1948,7 +1948,7 @@ func (s *service) doorTicketIdentity(ctx context.Context, t Ticket) (string, []s
 // authorizedDoorEvent is the Event of the Session whose door p is about to
 // use: to take a check-in (checkIn, which a draft refuses: openForCheckIn)
 // or to read it (a draft only for who may see it). Both end a day after the
-// Event for who works the door alone (sessionDoor).
+// Event and the Session for who works the door alone (sessionDoor).
 func (s *service) authorizedDoorEvent(
 	ctx context.Context,
 	p authz.Principal,
@@ -1970,7 +1970,7 @@ func (s *service) authorizedDoorEvent(
 	if err := gate(&p, ev); err != nil {
 		return event.Event{}, err
 	}
-	if err := s.sessionDoor(ctx, p, ev); err != nil {
+	if err := s.sessionDoor(ctx, p, ev, sessionID); err != nil {
 		return event.Event{}, err
 	}
 	return ev, nil

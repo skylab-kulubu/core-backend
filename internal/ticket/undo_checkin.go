@@ -62,7 +62,7 @@ func (s *service) undoCheckIn(ctx context.Context, p authz.Principal, t Ticket, 
 	if err := s.openForCheckIn(&p, ev); err != nil {
 		return err
 	}
-	if err := s.sessionDoor(ctx, p, ev); err != nil {
+	if err := s.sessionDoor(ctx, p, ev, sessionID); err != nil {
 		return err
 	}
 	if _, err := s.ticketSession(ctx, t, sessionID); err != nil {

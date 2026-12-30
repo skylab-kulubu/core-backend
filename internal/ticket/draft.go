@@ -26,7 +26,7 @@ var (
 	// door's session_closed (403), with reason event_cancelled.
 	ErrSessionCancelled = fmt.Errorf("%w: %w", ErrSessionClosed, event.ErrCancelled)
 	// ErrSessionEnded refuses the Session's door to who works it alone once
-	// the Event ended over a day ago (sessionDoor): the door's
+	// the Event and the Session ended over a day ago (sessionDoor): the door's
 	// session_closed (403), with reason event_ended.
 	ErrSessionEnded = fmt.Errorf("%w: %w", ErrSessionClosed, event.ErrEnded)
 )

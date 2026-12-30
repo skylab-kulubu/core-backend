@@ -181,18 +181,85 @@ func TestSessionDoorAfterTheEndChangesNothing(t *testing.T) {
 	}
 }
 
-// The limit is the Event's own end: a postponed Event whose Session kept
-// its old date keeps its door, and an undated Event never closes it.
-func TestSessionDoorEndIsTheEventsOwn(t *testing.T) {
+// The later of the Event's and the Session's end counts: a postponed Event
+// whose Session kept its old date keeps its door, and an undated Event never
+// closes it.
+func TestSessionDoorStaysOpenForAPostponedEvent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	postponed := endedDoor(t, -5*24*time.Hour, 10*24*time.Hour)
 	if _, err := postponed.svc.CheckIn(ctx, postponed.staff, postponed.tk.ID, postponed.sess.ID); err != nil {
 		t.Fatalf("postponed: %v", err)
 	}
+	if _, err := postponed.svc.SearchDoorAttendees(ctx, postponed.staff, postponed.ev.ID, "ada"); err != nil {
+		t.Fatalf("postponed, attendees: %v", err)
+	}
 	undated := newUndoFixture(t, event.StatusPublished)
 	if _, err := undated.svc.CheckIn(ctx, undated.staff, undated.tk.ID, undated.sess.ID); err != nil {
 		t.Fatalf("undated: %v", err)
+	}
+}
+
+// An Event with no end date counts as a day long: with Sessions on three
+// days its door staff work the third day's until a day after it, and the
+// first day's no longer. The attendee search follows the last live Session.
+func TestSessionDoorOfAThreeDayEventWithoutAnEnd(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newUndoFixture(t, event.StatusPublished)
+	now := time.Now()
+	start := now.Add(-50 * time.Hour)
+	f.ev.StartDate = &start
+	if _, err := f.events.Update(ctx, f.ev); err != nil {
+		t.Fatal(err)
+	}
+	from, until := start, start.Add(2*time.Hour)
+	f.sess.StartTime, f.sess.EndTime = &from, &until
+	if _, err := f.events.UpdateSession(ctx, f.sess); err != nil {
+		t.Fatal(err)
+	}
+	// The third day's Session says no end time: its day's end is its own.
+	dayEnd := now.Add(4 * time.Hour)
+	third, err := f.events.CreateDay(ctx, event.Day{EventID: f.ev.ID, Name: "Day 3", EndDate: &dayEnd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := seedSession(t, f.events, third.ID, "Closing")
+	if _, err := f.svc.CheckIn(ctx, f.staff, f.tk.ID, running.ID); err != nil {
+		t.Fatalf("the third day's Session: %v", err)
+	}
+	if err := f.svc.UndoCheckIn(ctx, f.staff, f.tk.ID, running.ID); err != nil {
+		t.Fatalf("the third day's Session, undo: %v", err)
+	}
+	if err := f.svc.AuthorizeSessionDoor(ctx, f.staff, running.ID); err != nil {
+		t.Fatalf("the third day's Session, scan: %v", err)
+	}
+	if _, err := f.svc.SearchDoorAttendees(ctx, f.staff, f.ev.ID, "ada"); err != nil {
+		t.Fatalf("attendees: %v", err)
+	}
+	if _, err := f.svc.CheckIn(ctx, f.staff, f.tk.ID, f.sess.ID); !errors.Is(err, ticket.ErrSessionEnded) {
+		t.Fatalf("the first day's Session: %v", err)
+	}
+	// Another Event's running Session opens nothing here.
+	other, err := f.events.Create(ctx, event.Event{Name: "Other", Location: "YTÜ", OwnerTeam: "WEBLAB", Status: event.StatusPublished})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherDay, err := f.events.CreateDay(ctx, event.Day{EventID: other.ID, Name: "Day 1", EndDate: &dayEnd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CheckIn(ctx, f.staff, f.tk.ID, seedSession(t, f.events, otherDay.ID, "Elsewhere").ID); !errors.Is(err, ticket.ErrSessionEnded) {
+		t.Fatalf("another Event's Session: %v", err)
+	}
+	// A cancelled Session keeps no door open.
+	running.Cancelled = true
+	if _, err := f.events.UpdateSession(ctx, running); err != nil {
+		t.Fatal(err)
+	}
+	var closed *ticket.EventClosedError
+	if _, err := f.svc.SearchDoorAttendees(ctx, f.staff, f.ev.ID, "ada"); !errors.As(err, &closed) || closed.Reason != "event_ended" {
+		t.Fatalf("attendees with the last Session cancelled: %v", err)
 	}
 }
 
