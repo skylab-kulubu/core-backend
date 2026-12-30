@@ -1556,6 +1556,13 @@ func main() {
 		eventmail.MaintainSnapshotRetention(workers, mailSnapshots, sky, time.Hour, func(err error) {
 			log.Printf("event mail snapshot retention: %v", err)
 		})
+		// The Events' lists follow their Tickets, so that a send scheduled
+		// for later goes to the attendees of that moment
+		// (docs/event-mail-list.md). One replica keeps them at a time.
+		listKeeper := eventmail.NewKeeper(eventmail.NewPostgresListedEvents(pool), tickets, users, sky, sessionlock.New(pool, "core-backend event mail lists"))
+		worker("event mail lists", listKeeper.Run(workers, eventmail.KeepInterval, func(err error) {
+			log.Printf("event mail lists: %v", err)
+		}))
 	}
 
 	urlStore := shorturl.NewPostgresStore(pool)

@@ -366,6 +366,20 @@ func (s *PostgresStore) FindByEmail(ctx context.Context, email string) ([]User, 
 	return out, rows.Err()
 }
 
+// ErasingAddresses are those of addresses (trimmed, lower case) that are the
+// e-mail or the school e-mail of an account being erased. An erased account
+// holds none.
+func (s *PostgresStore) ErasingAddresses(ctx context.Context, addresses []string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT lower(btrim(a)) FROM users, unnest(ARRAY[email, school_email]) a
+		WHERE account_state = 'deletion_pending' AND btrim(a) <> '' AND lower(btrim(a)) = ANY($1)
+	`, addresses)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // FindBySchoolEmail is the active accounts whose school e-mail is email
 // (the attendance QR's page finds a member's Ticket by it,
 // docs/guest-self-check-in.md).

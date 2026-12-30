@@ -81,7 +81,7 @@ func (m *handlerLists) RemoveRecipient(_ context.Context, listID, recipientID uu
 	return nil
 }
 
-func mailApp(t *testing.T, ident authn.Identity, events event.Store, tickets ticket.Store, users user.Store, lists mail.Lists) *fiber.App {
+func mailApp(t *testing.T, ident authn.Identity, events event.Store, tickets ticket.Store, users *user.MemoryStore, lists mail.Lists) *fiber.App {
 	t.Helper()
 	h := NewEventMailHandler(eventmail.New(events, tickets, users, lists, authz.NewAuthorizer(authz.DefaultPolicy()), eventmail.NewMemorySnapshotStore()))
 	app := fiber.New(fiber.Config{ErrorHandler: ErrorHandler})

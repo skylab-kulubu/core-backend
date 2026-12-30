@@ -292,6 +292,24 @@ func (s *MemoryStore) ListDirectory(_ context.Context, q DirectoryQuery) (Direct
 	return page, nil
 }
 
+// ErasingAddresses is PostgresStore.ErasingAddresses.
+func (s *MemoryStore) ErasingAddresses(_ context.Context, addresses []string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, u := range s.byID {
+		if u.AccountState != AccountDeletionPending {
+			continue
+		}
+		for _, a := range []string{u.Email, u.SchoolEmail} {
+			if a = strings.ToLower(strings.TrimSpace(a)); a != "" && slices.Contains(addresses, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	return out, nil
+}
+
 // FindBySchoolEmail is the active accounts whose school e-mail is email.
 func (s *MemoryStore) FindBySchoolEmail(_ context.Context, email string) ([]User, error) {
 	s.mu.Lock()
