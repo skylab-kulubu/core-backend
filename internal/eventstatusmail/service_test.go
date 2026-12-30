@@ -2,8 +2,10 @@ package eventstatusmail_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -38,14 +40,20 @@ type fakeMail struct {
 	off    map[mail.EventStatusKind]bool
 	fail   map[string]error
 	sent   []sent
+	// tried are the sends that failed.
+	tried []sent
 }
 
 func (m *fakeMail) EventStatusConfigured(kind mail.EventStatusKind) bool { return !m.off[kind] }
 
-func (m *fakeMail) EventStatus(_ context.Context, kind mail.EventStatusKind, key string, to mail.EventStatusRecipient, eventID uuid.UUID, vars map[string]string, expiresAt *time.Time) error {
+func (m *fakeMail) EventStatus(ctx context.Context, kind mail.EventStatusKind, key string, to mail.EventStatusRecipient, eventID uuid.UUID, vars map[string]string, expiresAt *time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if ctx.Err() != nil {
+		return &mail.SendError{}
+	}
 	if err := m.fail[to.Email]; err != nil {
+		m.tried = append(m.tried, sent{kind: kind, key: key, to: to.Email})
 		return err
 	}
 	m.sent = append(m.sent, sent{kind, key, to.Sub, to.Email, to.FullName, eventID, vars, expiresAt})
@@ -70,6 +78,17 @@ func (m *fakeMail) to(kind mail.EventStatusKind) []string {
 	return out
 }
 
+// stoppableQueue records a send as PostgreSQL would: not under a context that
+// has ended.
+type stoppableQueue struct{ *event.MemoryStore }
+
+func (q stoppableQueue) RecordStatusMailSend(ctx context.Context, mailID, ticketID uuid.UUID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return q.MemoryStore.RecordStatusMailSend(ctx, mailID, ticketID)
+}
+
 type env struct {
 	events  *event.MemoryStore
 	tickets *ticket.MemoryStore
@@ -91,7 +110,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e.svc = event.NewService(e.events, authz.NewAuthorizer(authz.DefaultPolicy()))
 	worker, err := eventstatusmail.NewService(eventstatusmail.Config{
-		Queue: e.events, Events: e.events, Tickets: e.tickets, Users: e.users, Mail: e.mail,
+		Queue: stoppableQueue{e.events}, Events: e.events, Tickets: e.tickets, Users: e.users, Mail: e.mail,
 		Now: func() time.Time { return time.Now().UTC().Add(e.shift) }, Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {
@@ -233,6 +252,72 @@ func TestFailedSendIsRetriedForTheOthersOnly(t *testing.T) {
 	got := e.mail.to(mail.EventStatusCancelled)
 	// Each once, whichever the first pass reached before its failure.
 	if !slices.Equal(got, []string{"ada@example.com", "grace@example.com"}) {
+		t.Fatalf("sent to %v", got)
+	}
+}
+
+// A guest's mail that got no answer is tried again under the same key, made
+// of the guest's Ticket; two guests never share one.
+func TestAnUnansweredGuestMailIsTriedAgainUnderItsKey(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.guest(t, "ada@example.com", "Ada")
+	e.guest(t, "grace@example.com", "Grace")
+	e.mail.fail["ada@example.com"] = &mail.SendError{}
+	e.mail.fail["grace@example.com"] = &mail.SendError{}
+	if _, err := e.svc.Cancel(t.Context(), e.leader, e.ev.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	if report := e.pass(t); report.Retried != 1 {
+		t.Fatalf("first pass %+v", report)
+	}
+	clear(e.mail.fail)
+	e.shift += time.Hour
+	if report := e.pass(t); report.Sent != 2 || report.Mails != 1 {
+		t.Fatalf("after the backoff %+v", report)
+	}
+	tickets, err := e.tickets.ListByEvent(t.Context(), e.ev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := e.events.StatusMails(e.ev.ID)[0]
+	want := map[string]string{}
+	for _, tk := range tickets {
+		want[tk.GuestEmail] = eventstatusmail.IdempotencyKey(mail.EventStatusCancelled, row.ID, tk.ID)
+	}
+	got := map[string]string{}
+	for _, s := range append(e.mail.tried, e.mail.sent...) {
+		if before, ok := got[s.to]; ok && before != s.key {
+			t.Fatalf("%s: key %s, then %s", s.to, before, s.key)
+		}
+		got[s.to] = s.key
+	}
+	if len(got) != 2 || !maps.Equal(got, want) || want["ada@example.com"] == want["grace@example.com"] {
+		t.Fatalf("keys %v, want %v", got, want)
+	}
+}
+
+// Core stops while a guest's mail goes and SkyNotify answers it: the guest is
+// recorded, so the core that takes the mail next does not send it again.
+func TestStoppingCoreMidSendDoesNotMailAGuestTwice(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.guest(t, "ada@example.com", "Ada")
+	e.guest(t, "grace@example.com", "Grace")
+	if _, err := e.svc.Cancel(t.Context(), e.leader, e.ev.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	e.mail.onSend = cancel
+	if _, err := e.worker.Pass(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
+	e.mail.onSend = nil
+	e.shift += time.Hour
+	if report := e.pass(t); report.Sent != 1 || report.Mails != 1 {
+		t.Fatalf("the next core %+v", report)
+	}
+	if got := e.mail.to(mail.EventStatusCancelled); !slices.Equal(got, []string{"ada@example.com", "grace@example.com"}) {
 		t.Fatalf("sent to %v", got)
 	}
 }
@@ -410,7 +495,8 @@ func TestCancellationMailSkipsCancelledTickets(t *testing.T) {
 
 // A member is named by their subject under a key of the mail and the person,
 // so SkyNotify can tell them in the inbox; a guest Ticket under their address
-// is theirs, whichever came first, and a guest alone has no subject.
+// is theirs, whichever came first, and a guest alone has no subject: their
+// Ticket is in the key.
 func TestMembersAreNamedByTheirSubject(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -432,6 +518,16 @@ func TestMembersAreNamedByTheirSubject(t *testing.T) {
 	if len(mails) != 2 || len(e.mail.sent) != 2*len(want) {
 		t.Fatalf("%d mails queued, sent %+v", len(mails), e.mail.sent)
 	}
+	tickets, err := e.tickets.ListByEvent(t.Context(), e.ev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := map[string]uuid.UUID{"ada@example.com": ada, "ikiz@example.com": ikiz}
+	for _, tk := range tickets {
+		if tk.GuestEmail == "grace@example.com" {
+			holder[tk.GuestEmail] = tk.ID
+		}
+	}
 	for _, s := range e.mail.sent {
 		typ, row := "core.event-cancelled", mails[0].ID
 		if s.kind == mail.EventStatusReinstated {
@@ -440,7 +536,7 @@ func TestMembersAreNamedByTheirSubject(t *testing.T) {
 		if s.sub != want[s.to] {
 			t.Errorf("%s: subject %s, want %s", s.to, s.sub, want[s.to])
 		}
-		if key := "core:" + typ + ":" + row.String() + ":" + s.sub.String() + ":v1"; s.key != key {
+		if key := "core:" + typ + ":" + row.String() + ":" + holder[s.to].String() + ":v1"; s.key != key {
 			t.Errorf("%s: key %s, want %s", s.to, s.key, key)
 		}
 		if s.eventID != e.ev.ID || s.expires == nil || !s.expires.Equal(*e.ev.EndsAt()) {

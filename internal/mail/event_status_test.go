@@ -15,7 +15,8 @@ import (
 // With EventStatusNotification on, a member's Event status mail is a
 // Notification of the template's type under the caller's Idempotency-Key,
 // with EventId for the inbox link. A guest's, and every mail while it is
-// off, is the template by address with the variables as they are.
+// off, is the template by address with the variables as they are, under the
+// key too.
 func TestSkyNotifyEventStatus(t *testing.T) {
 	t.Parallel()
 	type call struct {
@@ -78,7 +79,7 @@ func TestSkyNotifyEventStatus(t *testing.T) {
 			"template_key": "core.event-cancelled", "recipient_email": to.Email, "recipient_full_name": to.FullName,
 			"body_variables": map[string]any{"EventName": "Gecekodu", "FirstName": "Ada"},
 		}
-		if got.path != "/v1/mail_tasks/single" || got.key != "" || !reflect.DeepEqual(got.body, want) {
+		if got.path != "/v1/mail_tasks/single" || got.key != "core:k1" || !reflect.DeepEqual(got.body, want) {
 			t.Errorf("%s: %+v, want %v", name, got, want)
 		}
 	}

@@ -138,10 +138,10 @@ profile name as the recipient name.
   core that is merely stopping deletes the row first. If SkyNotify writes the
   mail and answers `201` but the answer does not reach core before the send
   is cancelled or its 45 s run out, core counts the send as failed (or
-  interrupted) and the mail goes a second time. Core sends
-  `/v1/mail_tasks/single` no idempotency key, so such a repeat is a real
-  second mail. [As a Notification](#to-the-inbox) it is not: SkyNotify takes
-  each change once.
+  interrupted) and the mail goes a second time. Core
+  posts it to `/v1/mail_tasks/single` without an Idempotency-Key, so such a
+  repeat is a real second mail. [As a Notification](#to-the-inbox) it is
+  not: SkyNotify takes each change once.
 
 ## Delivery
 

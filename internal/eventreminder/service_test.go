@@ -460,8 +460,8 @@ func TestAReminderNotSentByTheEventsDayIsGivenUp(t *testing.T) {
 	}
 }
 
-// A failure keeps the row for later, with a growing wait; a refusal and a
-// guest's mail that went out unanswered are done with.
+// A failure keeps the row for later, with a growing wait, a guest's mail
+// that went out unanswered too; a refusal is done with.
 func TestAFailureIsTriedAgainAndARefusalIsNot(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
@@ -472,16 +472,16 @@ func TestAFailureIsTriedAgainAndARefusalIsNot(t *testing.T) {
 	f.mail.fail = map[string]error{
 		down.OwnerID.String():    &mail.SendError{Status: http.StatusServiceUnavailable},
 		refused.OwnerID.String(): &mail.SendError{Status: http.StatusUnprocessableEntity, Code: "validation_error"},
-		"unanswered@example.com": mail.ErrMaybeDelivered,
+		"unanswered@example.com": &mail.SendError{},
 	}
 	report, err := f.service(t, mail.EventReminderType).Pass(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Retried != 1 || report.Rejected != 1 || report.Uncertain != 1 {
+	if report.Retried != 2 || report.Rejected != 1 {
 		t.Fatalf("report %+v", report)
 	}
-	if f.queue.outcome(rows[0].ID) != "" || f.queue.outcome(rows[1].ID) != eventreminder.Rejected || f.queue.outcome(rows[2].ID) != eventreminder.Uncertain {
+	if f.queue.outcome(rows[0].ID) != "" || f.queue.outcome(rows[1].ID) != eventreminder.Rejected || f.queue.outcome(rows[2].ID) != "" {
 		t.Fatalf("outcomes %v", f.queue.done)
 	}
 	retried := f.queue.rows[0]

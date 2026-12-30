@@ -49,14 +49,15 @@ const (
 	keyVersion = "v1"
 )
 
-// IdempotencyKey is the key of one member's Notification of a queued mail:
-// the type, the row and the person, the same on every try.
-func IdempotencyKey(kind mail.EventStatusKind, id, sub uuid.UUID) string {
+// IdempotencyKey is the key of one holder's copy of a queued mail: the type,
+// the row and holder, the same on every try. holder is a member's subject,
+// or a guest's Ticket (recipient.keyID).
+func IdempotencyKey(kind mail.EventStatusKind, id, holder uuid.UUID) string {
 	typ := mail.DefaultEventCancelledTemplateKey
 	if kind == mail.EventStatusReinstated {
 		typ = mail.DefaultEventReinstatedTemplateKey
 	}
-	return "core:" + typ + ":" + id.String() + ":" + sub.String() + ":" + keyVersion
+	return "core:" + typ + ":" + id.String() + ":" + holder.String() + ":" + keyVersion
 }
 
 // Mailer posts one status mail to one recipient (mail.SkyNotify).
@@ -220,7 +221,7 @@ func (s *Service) deliver(ctx context.Context, claimed event.StatusMail, report 
 		}
 		mailVars["FirstName"] = r.firstName
 		to := mail.EventStatusRecipient{Sub: r.sub, Email: r.email, FullName: r.fullName}
-		err := s.config.Mail.EventStatus(ctx, kind, IdempotencyKey(kind, claimed.ID, r.sub), to, ev.ID, mailVars, ev.EndsAt())
+		err := s.config.Mail.EventStatus(ctx, kind, IdempotencyKey(kind, claimed.ID, r.keyID()), to, ev.ID, mailVars, ev.EndsAt())
 		var refused *mail.SendError
 		switch {
 		case errors.As(err, &refused) && refused.NotificationKeyReused():
@@ -238,13 +239,24 @@ func (s *Service) deliver(ctx context.Context, claimed event.StatusMail, report 
 		}
 		report.Sent++
 		s.count("sent")
-		for _, id := range r.tickets {
-			if err := s.config.Queue.RecordStatusMailSend(ctx, claimed.ID, id); err != nil {
-				return false, err
-			}
+		if err := s.recordSends(ctx, claimed, r); err != nil {
+			return false, err
 		}
 	}
 	return true, nil
+}
+
+// recordSends records whom a send reached, also while core is stopping: the
+// mail is taken again once its lease runs out, and must not go to them again.
+func (s *Service) recordSends(ctx context.Context, claimed event.StatusMail, r *recipient) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	for _, id := range r.tickets {
+		if err := s.config.Queue.RecordStatusMailSend(ctx, claimed.ID, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // current reports whether claimed still tells what the Event is: a
@@ -279,6 +291,15 @@ type recipient struct {
 	email, firstName, fullName string
 	tickets                    []uuid.UUID
 	sent                       bool
+}
+
+// keyID names the holder in the Idempotency-Key: a member's subject, or the
+// guest's first Ticket, never the address. Two guests hold two Tickets.
+func (r *recipient) keyID() uuid.UUID {
+	if r.sub != uuid.Nil {
+		return r.sub
+	}
+	return r.tickets[0]
 }
 
 // recipients are the Ticket holders of the mail, one per address: every

@@ -125,8 +125,46 @@ func TestNotifyWithoutSkyNotifyIsUnconfigured(t *testing.T) {
 	}
 }
 
-func TestTicketCreatedForAGuestIsNotTriedAgainWhenNoAnswerCame(t *testing.T) {
-	// The request reaches SkyNotify, which closes the connection without an answer: it may have taken the mail.
+// guestSends are the mails a guest gets by address: each must go under the
+// caller's Idempotency-Key.
+func guestSends(sky *SkyNotify, key string) map[string]error {
+	ctx := context.Background()
+	guest := TicketHolder{Email: "can@example.com", FullName: "Can Er"}
+	source := NotificationSource{Kind: "event", Ref: "e"}
+	sky.EventCancelledTemplateKey, sky.FeedbackRequestTemplateKey = DefaultEventCancelledTemplateKey, DefaultFeedbackRequestTemplateKey
+	return map[string]error{
+		"ticket":       sky.TicketCreated(ctx, key, guest, nil, source, nil, nil),
+		"status":       sky.TicketStatus(ctx, TicketCancelledType, key, guest, nil, source, nil, nil),
+		"updated":      sky.EventUpdated(ctx, key, guest, nil, source, nil),
+		"changed":      sky.EventChanged(ctx, key, guest, nil, source, nil),
+		"reminder":     sky.EventReminder(ctx, EventReminderType, key, guest, nil, source, nil),
+		"attendance":   sky.AttendanceMail(ctx, AttendanceWelcomeType, key, guest, nil, source, nil),
+		"cancellation": sky.EventStatus(ctx, EventStatusCancelled, key, EventStatusRecipient{Email: guest.Email}, uuid.New(), nil, nil),
+		"feedback":     sky.Feedback(ctx, FeedbackRequest, key, FeedbackRecipient{Email: guest.Email}, uuid.New(), "Gece", nil, nil),
+	}
+}
+
+func TestGuestMailsGoUnderTheIdempotencyKey(t *testing.T) {
+	srv, got := notificationServer(t, http.StatusCreated, `{}`)
+	for name, err := range guestSends(&SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok")}, "core:k1") {
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(*got) != 8 {
+		t.Fatalf("requests %d", len(*got))
+	}
+	for _, c := range *got {
+		if c.path != "/v1/mail_tasks/single" || c.key != "core:k1" {
+			t.Errorf("request %+v", c)
+		}
+	}
+}
+
+// The request reaches SkyNotify, which closes the connection without an
+// answer: it may have taken the mail. Under the same key the next try is
+// safe, so the caller is told to try again.
+func TestGuestMailWithoutAnAnswerMayBeTriedAgain(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {
@@ -134,21 +172,28 @@ func TestTicketCreatedForAGuestIsNotTriedAgainWhenNoAnswerCame(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), Logger: log.New(io.Discard, "", 0)}
-	err := sky.TicketCreated(context.Background(), "k", TicketHolder{Email: "can@example.com"}, nil, NotificationSource{Kind: "ticket", Ref: "x"}, nil, nil)
-	if !errors.Is(err, ErrMaybeDelivered) {
-		t.Fatalf("err %v, want ErrMaybeDelivered", err)
+	for name, err := range guestSends(&SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), Logger: log.New(io.Discard, "", 0)}, "core:k1") {
+		var failed *SendError
+		if errors.Is(err, ErrMaybeDelivered) || !errors.As(err, &failed) || failed.Status != 0 || failed.Permanent() {
+			t.Errorf("%s: err %v, want a SendError that may be tried again", name, err)
+		}
 	}
+}
 
-	// Never connected: nothing reached SkyNotify, a later try is safe.
-	closed := httptest.NewServer(http.NotFoundHandler())
-	url := closed.URL
-	closed.Close()
-	sky = &SkyNotify{BaseURL: url, Tokens: StaticToken("tok"), Logger: log.New(io.Discard, "", 0)}
-	err = sky.TicketCreated(context.Background(), "k", TicketHolder{Email: "can@example.com"}, nil, NotificationSource{Kind: "ticket", Ref: "x"}, nil, nil)
-	var refused *SendError
-	if errors.Is(err, ErrMaybeDelivered) || !errors.As(err, &refused) || refused.Status != 0 {
-		t.Fatalf("err %v, want a SendError that may be tried again", err)
+// The key under another body says the first try went, only its answer was
+// lost: sent. Any other 422 stays a refusal.
+func TestGuestMailUnderAKeyThatWentIsSent(t *testing.T) {
+	for answer, sent := range map[string]bool{
+		`{"code":"mail_task.idempotency_key_reused"}`: true,
+		`{"code":"mail_task.recipient_invalid"}`:      false,
+	} {
+		srv, _ := notificationServer(t, http.StatusUnprocessableEntity, answer)
+		for name, err := range guestSends(&SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), Logger: log.New(io.Discard, "", 0)}, "core:k1") {
+			var refused *SendError
+			if sent && err != nil || !sent && (!errors.As(err, &refused) || !refused.Permanent()) {
+				t.Errorf("%s: %s: err %v", answer, name, err)
+			}
+		}
 	}
 }
 
@@ -181,7 +226,7 @@ func TestEventUpdatedPostsItsTypeToAMemberAndItsTemplateToAGuest(t *testing.T) {
 	if err := sky.EventUpdated(context.Background(), "core:event.updated:e:n:v1", TicketHolder{Sub: sub}, vars, source, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := sky.EventUpdated(context.Background(), "unused", TicketHolder{Email: "can@example.com", FullName: "Can Er"}, vars, source, nil); err != nil {
+	if err := sky.EventUpdated(context.Background(), "core:guest", TicketHolder{Email: "can@example.com", FullName: "Can Er"}, vars, source, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(*got) != 2 {
@@ -195,7 +240,7 @@ func TestEventUpdatedPostsItsTypeToAMemberAndItsTemplateToAGuest(t *testing.T) {
 		t.Fatalf("variables %v", member.body["variables"])
 	}
 	if guest.path != "/v1/mail_tasks/single" || guest.body["template_key"] != EventUpdatedType ||
-		guest.body["recipient_email"] != "can@example.com" || guest.key != "" {
+		guest.body["recipient_email"] != "can@example.com" || guest.key != "core:guest" {
 		t.Fatalf("guest request %+v", guest)
 	}
 }
@@ -209,7 +254,7 @@ func TestEventReminderPostsTheGivenTypeToAMemberAndItsTemplateToAGuest(t *testin
 	if err := sky.EventReminder(context.Background(), EventReminderType, "core:event.reminder:e:1:t", TicketHolder{Sub: sub}, vars, source, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := sky.EventReminder(context.Background(), "club.reminder", "unused", TicketHolder{Email: "can@example.com", FullName: "Can Er"}, vars, source, nil); err != nil {
+	if err := sky.EventReminder(context.Background(), "club.reminder", "core:guest", TicketHolder{Email: "can@example.com", FullName: "Can Er"}, vars, source, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(*got) != 2 {
@@ -220,7 +265,7 @@ func TestEventReminderPostsTheGivenTypeToAMemberAndItsTemplateToAGuest(t *testin
 		t.Fatalf("member request %+v", member)
 	}
 	if guest.path != "/v1/mail_tasks/single" || guest.body["template_key"] != "club.reminder" ||
-		guest.body["recipient_email"] != "can@example.com" || guest.key != "" {
+		guest.body["recipient_email"] != "can@example.com" || guest.key != "core:guest" {
 		t.Fatalf("guest request %+v", guest)
 	}
 }

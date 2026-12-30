@@ -70,7 +70,7 @@ func (s *SkyNotify) FeedbackConfigured(kind FeedbackKind) bool {
 // ADR 0070), under idempotencyKey: SkyNotify sends it by e-mail and to the
 // member's inbox. A guest has no subject SkyNotify could take, so a guest's
 // mail, and every mail while it is off, is the template by address
-// (/v1/mail_tasks/single, which reads no key).
+// (/v1/mail_tasks/single), under idempotencyKey too.
 func (s *SkyNotify) Feedback(ctx context.Context, kind FeedbackKind, idempotencyKey string, to FeedbackRecipient, eventID uuid.UUID, eventName string, items []FeedbackItem, look map[string]string) error {
 	key := s.FeedbackTemplateKey(kind)
 	if key == "" || s.noBaseURL() {
@@ -93,19 +93,11 @@ func (s *SkyNotify) Feedback(ctx context.Context, kind FeedbackKind, idempotency
 			Source:     &NotificationSource{Kind: "event", Ref: eventID.String()},
 		})
 	}
-	token, err := s.Tokens.Token(ctx)
-	if err != nil || token == "" {
-		return &SendError{}
-	}
 	task := map[string]any{
 		"template_key":        key,
 		"recipient_email":     to.Email,
 		"recipient_full_name": to.FullName,
 		"body_variables":      variables,
 	}
-	status := s.post(ctx, "feedback_"+string(kind), token, task)
-	if succeeded(status) {
-		return nil
-	}
-	return &SendError{Status: status}
+	return s.postByAddress(ctx, "feedback_"+string(kind), idempotencyKey, task)
 }

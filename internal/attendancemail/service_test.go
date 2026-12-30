@@ -3,7 +3,6 @@ package attendancemail_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log"
 	"strings"
@@ -426,8 +425,8 @@ func TestNoLongerNewsIsDropped(t *testing.T) {
 	})
 }
 
-// A failure is tried again under the same key; a refusal is not; a guest
-// mail with no answer is not tried again.
+// A failure is tried again under the same key, a guest's mail with no answer
+// too; a refusal is not.
 func TestFailuresAndKeys(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, event.RuleCount)
@@ -453,13 +452,13 @@ func TestFailuresAndKeys(t *testing.T) {
 	if report, err := e.svc.Pass(ctx); err != nil || report.Rejected != 1 || e.q.find(refused.ID).done != attendancemail.Rejected {
 		t.Fatalf("%v %+v", err, report)
 	}
-	e.mail.err = mail.ErrMaybeDelivered
-	unsure := e.welcome(e.member)
-	if report, err := e.svc.Pass(ctx); err != nil || report.Uncertain != 1 || e.q.find(unsure.ID).done != attendancemail.Uncertain {
+	e.mail.err = &mail.SendError{}
+	unanswered := e.recorded(e.guest, ids[1], e.now)
+	if report, err := e.svc.Pass(ctx); err != nil || report.Retried != 1 || e.q.find(unanswered.ID).done != "" {
 		t.Fatalf("%v %+v", err, report)
 	}
-	if !errors.Is(e.mail.err, mail.ErrMaybeDelivered) {
-		t.Fatal("unreachable")
+	if key := e.q.find(unanswered.ID).m.MailKey; key != attendancemail.IdempotencyKey(attendancemail.KindRecorded, []attendancemail.Mail{unanswered}) || key == first {
+		t.Fatalf("the guest's key %q", key)
 	}
 }
 
