@@ -164,6 +164,7 @@ The text of a PDF background can become layers the editor edits (certificate edi
 ```
 
 - `kinds` turns a chosen piece into `recipientName`, `eventName`, `eventDates` or `issueDate`: the same box and style, the certificate's value instead of its text.
+  Both print Europe/Istanbul days (`15.05.2026`): `eventDates` one date when the Event starts and ends on the same day, else `15.05.2026 – 16.05.2026`. The preview, the publication sample and the issued PDF print them alike; a PDF already issued is never printed again.
 - `page` is the layout's page in px (300–4000, else `layout_size_invalid`); `placement` the background's (`layout_background_placement_invalid` when it is not one); without it, as a layout without a placement prints a PDF (above).
 - `existingElements` is how many elements the draft keeps; with the new ones they stay within 100 (`layout_element_count`).
 - `templateId` (optional) is as the list's `?template=`: an element set in a certificate font has its `fontMediaId`.
