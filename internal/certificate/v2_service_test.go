@@ -183,7 +183,7 @@ func TestOneDayEventPrintsOneDate(t *testing.T) {
 	if _, err := f.store.SetBinding(ctx, certificate.Binding{ID: uuid.New(), Scope: certificate.ScopeEvent, ScopeKey: f.ev.ID.String(), TemplateID: template.ID}); err != nil {
 		t.Fatal(err)
 	}
-	f.member(t, "Ayşe", "Yılmaz", "Talk 1")
+	f.member(t, "Ayşe", "Yılmaz", "Açılış")
 
 	printed := func(label string) {
 		t.Helper()
