@@ -554,6 +554,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [event-copy](docs/event-copy.md) ·
 [event-drafts](docs/event-drafts.md) ·
 [event-location](docs/event-location.md) ·
+[event-mail-list](docs/event-mail-list.md) ·
 [event-map](docs/event-map.md) ·
 [event-registration-closure](docs/event-registration-closure.md) ·
 [event-reminder](docs/event-reminder.md) ·
