@@ -71,6 +71,13 @@ func ykIdent() authn.Identity {
 	}
 }
 
+// adminIdent is ykIdent in the ADMIN root.
+func adminIdent() authn.Identity {
+	ident := ykIdent()
+	ident.Groups = []string{"/ADMIN"}
+	return ident
+}
+
 func TestListGroupsUnauthorized(t *testing.T) {
 	t.Parallel()
 	app := identityApp(t, authn.Identity{}, identity.NewMemory(), user.NewMemoryStore())

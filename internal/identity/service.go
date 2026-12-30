@@ -1348,7 +1348,8 @@ func roleDiff(before, after []ClientRole) (added, removed []ClientRole) {
 }
 
 // AddUserExtraRole gives the role to the person directly, with a user.roles
-// row in the Team audit record. A role rule's refusal is a denied row.
+// row in the Team audit record. A role rule's refusal is a denied row, and so
+// is directRoleRefusal's.
 func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error {
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
@@ -1378,12 +1379,16 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if held, err := s.holdsDirectly(ctx, id, role); err == nil && held {
 		return nil
 	}
+	if err := s.directRoleRefusal(ctx, p, person, r); err != nil {
+		return err
+	}
 	ctx = roleChangeOf(s.givingRole(ctx, id, role), person)
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
 }
 
 // RemoveUserExtraRole takes the role off the person, with its user.roles
-// row. A role the person's Groups carry stays.
+// row. A role the person's Groups carry stays. One's own role one may always
+// give up; anyone else's follows directRoleRefusal.
 func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error {
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
@@ -1401,10 +1406,34 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 		Action: teamaudit.ActionUserRoles, TargetUserID: id,
 		Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})},
 	}
-	// Unread, the account is taken for a person: the write is what matters.
-	person, _ := s.dir.GetUser(ctx, id)
+	// ADMIN's change does not wait for the read: unread, the account is taken
+	// for a person, who is told. Anyone else's stops with it.
+	person, err := s.dir.GetUser(ctx, id)
+	if p.ID != id.String() && !s.guard.callerIsAdmin(p) {
+		if err != nil {
+			return err
+		}
+		if err := s.directRoleRefusal(ctx, p, person, r); err != nil {
+			return err
+		}
+	}
 	ctx = roleChangeOf(ctx, person)
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
+}
+
+// directRoleRefusal is the guard's refusal of a change of the person's direct
+// roles, with its denied row: a privileged person's are changed only by
+// someone in the ADMIN root (403 privileged_target), and so are a client's
+// service account's, which its product works with (403 service_account).
+func (s *service) directRoleRefusal(ctx context.Context, p authz.Principal, person Person, r teamaudit.Record) error {
+	if s.guard.callerIsAdmin(p) {
+		return nil
+	}
+	if person.IsServiceAccount() {
+		s.guard.denyRecord(ctx, r, AccountServiceAccount)
+		return accountError(403, AccountServiceAccount)
+	}
+	return s.guard.recordRefusal(ctx, p, r)
 }
 
 // holdsDirectly reports whether the person holds role directly. The two
@@ -1524,7 +1553,8 @@ func (s *service) LogoutAllSessions(ctx context.Context, p authz.Principal, id u
 // for only by someone in the ADMIN root, as their account is changed
 // (accountGuard). A person whose erasure is asked for already is past that
 // decision: a repeat goes on with the same request (a projection that
-// failed), whoever makes it. Each request is recorded, and a refusal of the
+// failed), whoever makes it. A client's service account is no person to
+// erase: service_account, ADMIN's request too. Each request is recorded, and a refusal of the
 // caller too (user.delete); the row is about the request, which stands
 // whether or not its projection succeeds.
 func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUID) error {
@@ -1591,17 +1621,22 @@ func (s *service) requestDeletion(ctx context.Context, id uuid.UUID, requestedBy
 	return s.users.RequestDeletion(ctx, id, requestedBy)
 }
 
-// erasureRefusal is the guard's refusal of a first erasure request. A
-// person Keycloak does not hold has no Group or role there to protect: core's
-// row is erased as before.
+// erasureRefusal is why a first erasure request is refused: the account is a
+// client's service account, or the guard's privileged_target. A person
+// Keycloak does not hold has no Group or role there to protect: core's row is
+// erased as before.
 func (s *service) erasureRefusal(ctx context.Context, p authz.Principal, id uuid.UUID, action teamaudit.Action) error {
-	err := s.guard.privilegedRefusal(ctx, p, id, action)
+	person, err := s.dir.GetUser(ctx, id)
 	if errors.Is(err, ErrNotFound) {
-		if _, gone := s.dir.GetUser(ctx, id); errors.Is(gone, ErrNotFound) {
-			return nil
-		}
+		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if person.IsServiceAccount() {
+		return accountError(409, AccountServiceAccount)
+	}
+	return s.guard.privilegedRefusal(ctx, p, id, action)
 }
 
 func (s *service) ListPublicTeams(ctx context.Context) ([]PublicTeam, error) {
