@@ -76,3 +76,25 @@ func TestPassLeavesANewerRowToTheNextPass(t *testing.T) {
 		t.Fatalf("report %+v %v, row %+v", report, err, rows.rows[p.ID].State)
 	}
 }
+
+// The first and last name are one name: with one of them blank in Keycloak
+// and not in the row, neither is written. The rest of the row still follows.
+func TestPassKeepsBothNamesWhenKeycloakHasHalf(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ first, last, rowFirst, rowLast, wantFirst, wantLast string }{
+		"no last name in Keycloak":  {"Ali Veli", "", "Ali", "Veli", "Ali", "Veli"},
+		"no first name in Keycloak": {" ", "Ali Veli", "Ali", "Veli", "Ali", "Veli"},
+		"no last name in either":    {"Ali Can", "", "Ali", "", "Ali Can", ""},
+		"no first name in either":   {"", "Veli", "", "Eski", "", "Veli"},
+		"blank row":                 {"Ali Veli", "", "", "", "Ali Veli", ""},
+	} {
+		p := person(at(cutoff.Add(-time.Hour)))
+		p.FirstName, p.LastName = tc.first, tc.last
+		rows := newFakeRows()
+		rows.rows[p.ID] = &row{State: State{Email: "old@example.com", FirstName: tc.rowFirst, LastName: tc.rowLast, SkyNumber: "SKY-0000001", Active: true}}
+		report, err := worker(&fakeDir{people: []identity.Person{p}}, rows, nil).Pass(context.Background())
+		if got := rows.rows[p.ID]; err != nil || report.EmailUpdated != 1 || got.Email != p.Email || got.FirstName != tc.wantFirst || got.LastName != tc.wantLast {
+			t.Errorf("%s: report %+v %v, row %+v", name, report, err, got.State)
+		}
+	}
+}

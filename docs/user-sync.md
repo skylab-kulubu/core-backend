@@ -40,7 +40,9 @@ Every `USER_SYNC_INTERVAL` (5 minutes), and soon after a wake, one core replica:
    door follows a change made in the Account Center, by linking the YTÜ account
    or in Keycloak's console within one pass, whether or not the person opens an
    app. A value Keycloak has none of (empty, or only spaces) never replaces the
-   row's. A row that is already the same is not written, and neither is one that
+   row's. The first and last name go together: when Keycloak has one of them
+   blank and the row does not, neither is written ("Ali Veli" with no last name
+   over "Ali" "Veli" would read "Ali Veli Veli"). A row that is already the same is not written, and neither is one that
    is being erased or is erased. See [Which write wins](#which-write-wins).
 5. sends the Welcome mail to a person who is owed one (below). At most 25 mails
    per pass.
@@ -85,9 +87,11 @@ A changed address by itself mails nobody: the Welcome mail goes by its own mark
 from this row ([account-security-notices.md](account-security-notices.md)).
 
 Account erasure reads the row's two addresses besides Keycloak's
-([account-lifecycle.md](account-lifecycle.md)). Since the row follows Keycloak,
-an address the person gave up is no longer among them; it may be someone else's
-by then, and core keeps no list of earlier addresses. A row that is being erased
+([account-lifecycle.md](account-lifecycle.md)). An address the person replaced
+with another in Keycloak is no longer among them after the next pass; it may be
+someone else's by then, and core keeps no list of earlier addresses. An address
+only removed there, with none in its place (a School e-mail, say), stays
+in the row and so among them, since a blank replaces nothing. A row that is being erased
 is not written, so what an erasure started with stays until it ends.
 
 ## The Welcome mail

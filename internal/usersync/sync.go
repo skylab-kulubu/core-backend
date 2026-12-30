@@ -92,6 +92,16 @@ func profileOf(p identity.Person) Profile {
 	return Profile{Email: value(p.Email), FirstName: value(p.FirstName), LastName: value(p.LastName), SchoolEmail: value(p.SchoolEmail)}
 }
 
+// wholeName is p without the names when Keycloak has one of them blank and the
+// row, before, does not: the two are one name, and "Ali Veli" with no last
+// name put over "Ali" "Veli" would read "Ali Veli Veli".
+func (p Profile) wholeName(before Profile) Profile {
+	if (p.FirstName == "" && before.FirstName != "") || (p.LastName == "" && before.LastName != "") {
+		p.FirstName, p.LastName = "", ""
+	}
+	return p
+}
+
 func (s State) profile() Profile {
 	return Profile{Email: s.Email, FirstName: s.FirstName, LastName: s.LastName, SchoolEmail: s.SchoolEmail}
 }
@@ -410,7 +420,7 @@ func (w *Worker) Pass(ctx context.Context) (Report, error) {
 			}
 			st = State{Email: u.Email, FirstName: u.FirstName, LastName: u.LastName, SchoolEmail: u.SchoolEmail, SkyNumber: u.SkyNumber, Active: true, Welcomed: st.Welcomed}
 		}
-		if keycloak := profileOf(p); keycloak.changes(st.profile()) {
+		if keycloak := profileOf(p).wholeName(st.profile()); keycloak.changes(st.profile()) {
 			after, wrote, err := w.rows.Follow(ctx, p.ID, keycloak, readAt)
 			if err != nil {
 				report.Errors++
