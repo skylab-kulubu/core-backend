@@ -16,8 +16,8 @@ The first two go two minutes after the scan (`ticket.AttendanceMailDelay`).
 All three are **transactional mails** of the holder's own scan ([ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)): `bilgi@`,
 SkyNotify's `system` lane, required types (the person cannot turn them off), no
 unsubscribe header. A member gets a Notification (`POST /v1/notifications`:
-inbox + e-mail) under an Idempotency-Key; a guest the template by address
-(`POST /v1/mail_tasks/single`).
+inbox + e-mail); a guest the template by address
+(`POST /v1/mail_tasks/single`). Both go under an Idempotency-Key.
 
 ## The day's summary
 
@@ -187,8 +187,10 @@ only: `kind` (`welcome` | `recorded` | `summary`), `ticket_id`, `event_id`,
   is `dropped` (or `skipped`: nobody to write to).
 - **Failures.** SkyNotify's `400`/`422` refusal ends the row (`rejected`);
   `422 notification.type_unknown` and every other failure are tried again,
-  30 seconds doubling up to 30 minutes; a row a day old is `expired`. A guest's
-  mail that went out with no answer is `uncertain` and not tried again.
+  30 seconds doubling up to 30 minutes, a guest's mail that went out with no
+  answer too, under its key; a row a day old is `expired`. (Rows of older
+  releases may hold `uncertain`: a guest's mail without an answer, which was
+  not tried again.)
 - **Keep.** A done row stays 30 days (it keeps the "once"), then the worker
   deletes it. Rows name no person: an erased account's Tickets keep only ids.
 

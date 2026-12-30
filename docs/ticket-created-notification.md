@@ -194,11 +194,12 @@ key stays `…:v1`.
 - The same key and body give SkyNotify's `Idempotent-Replayed`. A changed
   preference can yield `422 notification.idempotency_key_reused`. The earlier
   request counts as sent and the worker skips the retry without the PDF.
-- A guest's mail has no key (`/v1/mail_tasks/single` reads none). When it
-  went out and no answer came (a timeout, a dropped connection), SkyNotify may
-  have taken it, so it is **not** tried again: the row is done with, counted
-  as "unanswered". A send that never connected, or that SkyNotify answered with
-  an error, is tried again as above.
+- A guest's mail goes to `/v1/mail_tasks/single` under the same key, which
+  names the Ticket and never the address. SkyNotify keeps it for 72 hours, so
+  a mail that went out and got no answer (a timeout, a dropped connection) is
+  tried again: SkyNotify answers it with the first answer and mails once.
+  `422 mail_task.idempotency_key_reused` (the Event changed between the tries)
+  counts as sent.
 - Other `400` and `422` responses count as refused, except
   `notification.type_unknown`. Anything else (SkyNotify down, `401`,
   `403` before Keycloak gives core `skynotify:notifications:send`, `409` or
@@ -211,7 +212,7 @@ key stays `…:v1`.
 Each pass that did something logs one line of counts, never a person:
 
 ```text
-ticket notification: 3 sent, 1 dropped, 0 refused by SkyNotify, 0 given up, 0 tried again later, 0 guest mails unanswered and not tried again, 0 pdf_skipped
+ticket notification: 3 sent, 1 dropped, 0 refused by SkyNotify, 0 given up, 0 tried again later, 0 pdf_skipped
 ```
 
 ## Erasure

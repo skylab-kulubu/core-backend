@@ -13,7 +13,7 @@ import (
 
 // A holder SkyNotify refuses and a change tried for a day are given up on
 // the shared outbox counter (docs/outbox-metrics.md); an unanswered guest
-// mail is not. Not parallel: the counter is the process's.
+// mail is tried again. Not parallel: the counter is the process's.
 func TestGiveUpsAreCountedOnTheOutboxCounter(t *testing.T) {
 	expired := outbox.GivenUp(outbox.EventUpdateNotifications, outbox.Expired)
 	refused := outbox.GivenUp(outbox.EventUpdateNotifications, outbox.Refused)
@@ -22,9 +22,9 @@ func TestGiveUpsAreCountedOnTheOutboxCounter(t *testing.T) {
 	f.queue1(nil)
 	f.mail.fail = map[string]error{
 		f.member.String(): &mail.SendError{Status: http.StatusUnprocessableEntity},
-		"can@example.com": mail.ErrMaybeDelivered,
+		"can@example.com": &mail.SendError{},
 	}
-	if report, err := f.svc.Pass(context.Background()); err != nil || report.Rejected != 1 || report.Uncertain != 1 {
+	if report, err := f.svc.Pass(context.Background()); err != nil || report.Rejected != 1 || report.Retried != 1 {
 		t.Fatalf("report %+v err %v", report, err)
 	}
 	f = setup(t)

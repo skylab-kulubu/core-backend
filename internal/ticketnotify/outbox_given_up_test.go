@@ -11,8 +11,8 @@ import (
 )
 
 // A refusal and a day-old row are given up on the shared outbox counter
-// (docs/outbox-metrics.md); an unanswered guest mail and nobody to tell
-// are not. Not parallel: the counter is the process's.
+// (docs/outbox-metrics.md); an unanswered mail (tried again) and nobody to
+// tell are not. Not parallel: the counter is the process's.
 func TestGiveUpsAreCountedOnTheOutboxCounter(t *testing.T) {
 	expired := outbox.GivenUp(outbox.TicketNotifications, outbox.Expired)
 	refused := outbox.GivenUp(outbox.TicketNotifications, outbox.Refused)
@@ -35,9 +35,9 @@ func TestGiveUpsAreCountedOnTheOutboxCounter(t *testing.T) {
 	}
 	e = newEnv(t)
 	e.guest("can@example.com")
-	e.mail.err = mail.ErrMaybeDelivered
+	e.mail.err = &mail.SendError{}
 	e.member(user.AccountDeletionPending)
-	if r := e.pass(t); r.Uncertain != 1 || r.Dropped != 1 {
+	if r := e.pass(t); r.Retried != 1 || r.Dropped != 1 {
 		t.Fatalf("report %+v", r)
 	}
 	if exp, ref := grew(); exp != 1 || ref != 1 {
