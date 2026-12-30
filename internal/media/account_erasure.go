@@ -278,13 +278,14 @@ func (e *ImmediateBlobEraser) eraseUpload(ctx context.Context, id uuid.UUID, at 
 // keepClub ends the erasure of club content: its public object is served
 // without the person's file name from now on (only a download names one;
 // the key never does), then its record goes. An object already gone needs
-// no new metadata.
+// no new metadata, nor does one a purge has claimed: it is being deleted, and
+// rewriting it could put it back.
 func (e *ImmediateBlobEraser) keepClub(ctx context.Context, id uuid.UUID) error {
 	item, err := e.media.GetIncludingDeleted(ctx, id)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if err == nil && item.Visibility == VisibilityPublic && item.BlobPurgedAt == nil {
+	if err == nil && item.Visibility == VisibilityPublic && item.BlobPurgeStartedAt == nil && item.BlobPurgedAt == nil {
 		if meta := ServingMetadataFor(item.Purpose, item.Type, ""); meta.ContentDisposition != "" {
 			if err := e.blobs.SetMetadata(ctx, item.Key, meta); err != nil && !errors.Is(err, ErrNotFound) {
 				return fmt.Errorf("%w: %w", ErrRecordedMediaNotErased, errObjectStorage{request: "metadata rewrite", cause: err})

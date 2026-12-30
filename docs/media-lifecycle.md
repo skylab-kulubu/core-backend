@@ -33,7 +33,9 @@ Blob deletion is a crash-safe two-phase transition:
 1. `blob_purge_started_at` is committed after the locked reference check. The
    check locks the tables that can link a Media (`IN SHARE MODE`) and the Media
    row, so it waits for every link being written; it lasts as long as its
-   queries.
+   queries. It waits two seconds for a lock at most, because other writes wait
+   behind it: then the run ends, the Media is counted as failed, nothing is
+   claimed, and the next run tries again.
 2. Restore is rejected with a conflict while this durable claim exists, and
    the current-media triggers refuse any new link to the Media.
 3. R2 deletion runs with no lock, transaction or database connection held:

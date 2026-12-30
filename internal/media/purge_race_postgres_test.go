@@ -252,6 +252,61 @@ func TestPostgresPurgeWaitsForALinkBeingWritten(t *testing.T) {
 	}
 }
 
+// A write that can link a Media and goes on too long makes the purge give up:
+// writes queue behind its wait. It claims nothing, counts one failure, does
+// not wait again for the next Media, and the next run purges both.
+func TestPostgresPurgeGivesUpItsTurnWhenALinkTakesTooLong(t *testing.T) {
+	for name, run := range map[string]struct {
+		due  string
+		pass func(db mediaDatabase) (purged, failed int, err error)
+	}{
+		"archived": {`UPDATE media SET deleted_at = now() - interval '31 days' WHERE id = $1`, func(db mediaDatabase) (int, int, error) {
+			report, err := media.PurgeDeleted(context.Background(), db.store, db.blobs, time.Now().UTC(), media.DefaultBlobRecoveryWindow, 25)
+			return report.Purged, report.Failed, err
+		}},
+		"expired": {`UPDATE media SET expires_at = now() - interval '1 minute' WHERE id = $1`, func(db mediaDatabase) (int, int, error) {
+			var reported []error
+			report, err := media.PurgeExpired(context.Background(), db.store, db.blobs, time.Now().UTC(), func(err error) { reported = append(reported, err) })
+			return report.Purged, report.Failed, errors.Join(append(reported, err)...)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := newMediaDatabase(t)
+			ctx := context.Background()
+			items := []media.Media{db.withBlob(t, media.PurposeLegacy), db.withBlob(t, media.PurposeLegacy)}
+			for _, item := range items {
+				if _, err := db.pool.Exec(ctx, run.due, item.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tx, err := db.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(ctx)
+			if err := mediaLinks["event cover"](ctx, db, tx, db.withBlob(t, media.PurposeLegacy).ID); err != nil {
+				t.Fatal(err)
+			}
+
+			purged, failed, err := run.pass(db)
+			if purged != 0 || failed != 1 || !errors.Is(err, media.ErrMediaReferencesBusy) {
+				t.Fatalf("purged %d, failed %d, err %v", purged, failed, err)
+			}
+			for _, item := range items {
+				if db.get(t, item.ID).BlobPurgeStartedAt != nil || !db.hasBlob(item.Key) {
+					t.Fatalf("media %s was claimed or deleted", item.ID)
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if purged, failed, err := run.pass(db); purged != 2 || failed != 0 || err != nil {
+				t.Fatalf("the next run purged %d, failed %d, err %v", purged, failed, err)
+			}
+		})
+	}
+}
+
 // A purge that stops at any point (the process dies, storage or the
 // database fails) leaves the Media claimed: not linkable and not restorable,
 // with its record saying its objects may still be there. A later pass
@@ -392,6 +447,29 @@ func TestPostgresArchivePurgeKeepsTheClaimOfAnErasureCutShort(t *testing.T) {
 	p.eraseProfileMedia(t, p.buckets())
 	if !p.gone(t, p.answer) {
 		t.Fatal("the erasure did not finish")
+	}
+}
+
+// Club content a purge has claimed is being deleted: account erasure does not
+// rewrite its object's metadata, which could put the object back, and the
+// purge finishes it.
+func TestPostgresAccountErasureLeavesTheObjectOfAClaimedMediaAlone(t *testing.T) {
+	p := newErasedPerson(t)
+	ctx := context.Background()
+	p.anonymize(t)
+	if _, err := p.pool.Exec(ctx, `UPDATE media SET deleted_at = now() - interval '31 days', blob_purge_started_at = now() WHERE id = $1`, p.poster.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := p.blobs.Metadata(p.poster.Key)
+	p.eraseProfileMedia(t, p.buckets())
+	if after, ok := p.blobs.Metadata(p.poster.Key); !ok || after != before {
+		t.Fatalf("the claimed object's metadata was rewritten: %+v, was %+v", after, before)
+	}
+	if _, err := media.PurgeDeleted(ctx, p.store, p.buckets(), time.Now().UTC(), media.DefaultBlobRecoveryWindow, 25); err != nil {
+		t.Fatal(err)
+	}
+	if !p.gone(t, p.poster) {
+		t.Fatal("the claimed Media was not purged")
 	}
 }
 

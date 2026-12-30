@@ -490,11 +490,30 @@ type postgresMediaTx interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+const (
+	// mediaLockTimeout is how long a purge's claim waits for one lock.
+	mediaLockTimeout = "2s"
+	lockNotAvailable = "55P03"
+)
+
+// ErrMediaReferencesBusy is a purge that gave up its claim because a write
+// that can link a Media went on too long. Nothing was claimed or deleted.
+var ErrMediaReferencesBusy = errors.New("media: a write that can link a media is taking too long, purge skipped")
+
 // lockMediaReferenceWriters waits for every link being written and holds off
 // new ones until the transaction ends. Writes to these tables wait
-// meanwhile, so nothing slow may run under it.
+// meanwhile, behind this one while it waits itself, so nothing slow may run
+// under it and it waits for each table no longer than mediaLockTimeout:
+// then the error is ErrMediaReferencesBusy.
 func lockMediaReferenceWriters(ctx context.Context, tx postgresMediaTx) error {
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '`+mediaLockTimeout+`'`); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `LOCK TABLE events, event_images, event_files, event_videos, event_ticket_images, users, certificate_templates, certificate_template_versions, certificate_fonts, team_task_submission_files, problem_report_images, team_resources, competition_submission_files, media_attachments IN SHARE MODE`)
+	var database *pgconn.PgError
+	if errors.As(err, &database) && database.Code == lockNotAvailable {
+		return fmt.Errorf("%w: %w", ErrMediaReferencesBusy, err)
+	}
 	return err
 }
 
