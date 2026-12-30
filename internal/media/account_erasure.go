@@ -279,7 +279,8 @@ func (e *ImmediateBlobEraser) eraseUpload(ctx context.Context, id uuid.UUID, at 
 // without the person's file name from now on (only a download names one;
 // the key never does), then its record goes. An object already gone needs
 // no new metadata, nor does one a purge has claimed: it is being deleted, and
-// rewriting it could put it back.
+// rewriting it could put it back. Until the purge is done the object keeps the
+// file name it downloads under.
 func (e *ImmediateBlobEraser) keepClub(ctx context.Context, id uuid.UUID) error {
 	item, err := e.media.GetIncludingDeleted(ctx, id)
 	if err != nil && !errors.Is(err, ErrNotFound) {

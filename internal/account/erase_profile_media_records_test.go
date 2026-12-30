@@ -944,8 +944,9 @@ func (b *brokenDeleteNamingKey) Delete(ctx context.Context, key string) error {
 }
 
 // Club content another purge has claimed (its archive window is over) keeps
-// that claim: the erasure strips the person's name and lets its record go,
-// and the archive purge finishes what it started.
+// that claim: the erasure leaves its object, which is being deleted, as it is
+// and lets its record go, and the archive purge finishes what it started. The
+// file name the object downloads under goes with the object.
 func TestEraseProfileMediaLeavesAnotherPurgesClaimOnClubContent(t *testing.T) {
 	f := newRecordsFixture(t)
 	ctx := context.Background()
@@ -975,10 +976,18 @@ func TestEraseProfileMediaLeavesAnotherPurgesClaimOnClubContent(t *testing.T) {
 	if stored.BlobPurgeStartedAt == nil || !stored.BlobPurgeStartedAt.Equal(claimedAt) {
 		t.Fatalf("the archive purge's claim became %v, want %v kept", stored.BlobPurgeStartedAt, claimedAt)
 	}
-	if meta, _ := f.public.Metadata(poster.Key); meta.ContentDisposition != "attachment" {
-		t.Fatalf("the claimed poster is served with disposition %q", meta.ContentDisposition)
+	if stored.Name != "" {
+		t.Fatalf("the claimed poster's record keeps the name %q", stored.Name)
+	}
+	if meta, _ := f.public.Metadata(poster.Key); meta != media.ServingMetadata(poster.Type, poster.Name) {
+		t.Fatalf("the claimed poster's object was rewritten: %+v", meta)
 	}
 	if got := f.recorded(t); len(got) != 0 {
 		t.Fatalf("records %v left", got)
+	}
+
+	report, err := media.PurgeDeleted(ctx, f.media, f.buckets, time.Now().UTC(), 0, 25)
+	if _, there := f.public.Get(poster.Key); err != nil || report.Purged != 1 || there {
+		t.Fatalf("the archive purge %+v, err %v, object there %v", report, err, there)
 	}
 }
