@@ -74,10 +74,99 @@ func closedReason(ev event.Event, now time.Time) string {
 	case ev.ArchivedAt != nil:
 		return "event_archived"
 	}
-	if end := ev.EndsAt(); end != nil && !now.Before(end.Add(ticketqr.AfterEnd)) {
+	if doorEnded(ev, now) {
 		return "event_ended"
 	}
 	return ""
+}
+
+// doorEnded reports whether ev ended over a day before now, by its own
+// dates (the Ticket QR's own window). An undated Event never ends.
+func doorEnded(ev event.Event, now time.Time) bool {
+	return overADayAgo(ev.EndsAt(), now)
+}
+
+func overADayAgo(end *time.Time, now time.Time) bool {
+	return end != nil && !now.Before(end.Add(ticketqr.AfterEnd))
+}
+
+// sessionDoor is nil when p may work the door of ev's Session: ErrForbidden
+// for who may not take check-ins there (canUseDoor). Over a day after the
+// Event and the Session have both ended (at the moment a scan sent later was
+// taken) only who runs the Event still corrects its attendance; who works
+// the door alone gets ErrSessionEnded. The later end counts: a postponed
+// Event's Session may still have its old date, and an Event with no end date
+// counts as a day long however many days its Sessions take. sessionID
+// uuid.Nil asks for the Event's last live Session.
+func (s *service) sessionDoor(ctx context.Context, p authz.Principal, ev event.Event, sessionID uuid.UUID) error {
+	if !s.canUseDoor(ctx, p, ev) {
+		return ErrForbidden
+	}
+	now := s.scanTime(ctx)
+	if !doorEnded(ev, now) || s.runsEvent(p, ev) {
+		return nil
+	}
+	end, err := s.sessionEnd(ctx, ev, sessionID)
+	if err != nil {
+		return err
+	}
+	if end != nil && !overADayAgo(end, now) {
+		return nil
+	}
+	return ErrSessionEnded
+}
+
+// sessionEnd is when ev's Session ends: its end time, else its day's end,
+// else a day after its start or its day's, as an Event with no end date.
+// For uuid.Nil it is the last end among the Event's live Sessions. Nil when
+// none has one, and for a Session that is not there or is another Event's.
+func (s *service) sessionEnd(ctx context.Context, ev event.Event, sessionID uuid.UUID) (*time.Time, error) {
+	ends := func(day event.Day, sess event.Session) *time.Time {
+		if sess.EndTime != nil {
+			return sess.EndTime
+		}
+		if day.EndDate != nil {
+			return day.EndDate
+		}
+		start := sess.StartTime
+		if start == nil {
+			start = day.StartDate
+		}
+		return event.Event{StartDate: start}.EndsAt()
+	}
+	if sessionID != uuid.Nil {
+		sess, day, err := s.ticketSessionDay(ctx, Ticket{EventID: ev.ID}, sessionID)
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
+			return nil, nil
+		}
+		return ends(day, sess), err
+	}
+	days, err := s.events.ListDays(ctx, ev.ID)
+	if err != nil {
+		return nil, err
+	}
+	var last *time.Time
+	for _, day := range days {
+		sessions, err := s.events.ListSessions(ctx, day.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, sess := range sessions {
+			if end := ends(day, sess); !sess.Cancelled && end != nil && (last == nil || end.After(*last)) {
+				last = end
+			}
+		}
+	}
+	return last, nil
+}
+
+// runsEvent reports whether p edits ev or gives out its Tickets: an
+// organizer team's Leader, a Co-organizer person, a member of a team whose
+// members edit its Events, Privileged. Door staff, the Team door scan and
+// the ticket:validate role do not make one.
+func (s *service) runsEvent(p authz.Principal, ev event.Event) bool {
+	return s.authz.Allow(p, eventResource(ev, authz.TypeEvent), authz.Update) ||
+		s.authz.Allow(p, eventResource(ev, authz.TypeTicket), authz.Assign)
 }
 
 // DoorEvents reads an Event for a route about its door: to write (write) for

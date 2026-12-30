@@ -282,7 +282,7 @@ func (h *TicketHandler) ListDoorEvents(c fiber.Ctx) error {
 // SearchDoorAttendees finds the Event's attendees at the door desk.
 //
 //	@Summary		Kapıda katılımcı ara
-//	@Description	Kapı masası etkinliğin etkin biletlerinin sahiplerini arar: q bilet kodu (XXXX-XXXX) ise yalnız o bilet, değilse adında ya da e-postasında q geçenler; bulunamazsa kulüp dizininde eşleşen kişilerin biletleri. Ada göre sıralı, en çok 20; q iki karakterden kısaysa boş liste. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapı masası etkinliğin etkin biletlerinin sahiplerini arar: q bilet kodu (XXXX-XXXX) ise yalnız o bilet, değilse adında ya da e-postasında q geçenler; bulunamazsa kulüp dizininde eşleşen kişilerin biletleri. Ada göre sıralı, en çok 20; q iki karakterden kısaysa boş liste. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin ve iptal edilmemiş son oturumun bitişinden (geç olanı) bir gün sonra kapı görevlisine, ekip taramasıyla gelene ve yalnız ticket:validate taşıyana kapanır (reason event_ended); etkinliği düzenleyebilen ya da bilet verebilen kişi kullanmayı sürdürür.
 //	@ID				searchDoorAttendees
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -292,7 +292,7 @@ func (h *TicketHandler) ListDoorEvents(c fiber.Ctx) error {
 //	@Success		200		{array}		ticket.DoorAttendee
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok"
+//	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (event_closed; reason: event_ended)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Router			/events/{eventId}/door-attendees [get]
 func (h *TicketHandler) SearchDoorAttendees(c fiber.Ctx) error {
@@ -481,7 +481,7 @@ func (h *TicketHandler) ListByEvent(c fiber.Ctx) error {
 // the door desk checks in a Ticket it picked.
 //
 //	@Summary		Bileti oturumda yoklamaya al
-//	@Description	Kapı masası seçtiği biletin oturumdaki yoklamasını alır; biletin o gün mekân girişi yoksa o da yazılır. Yalnız etkin bilet girer. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapı masası seçtiği biletin oturumdaki yoklamasını alır; biletin o gün mekân girişi yoksa o da yazılır. Yalnız etkin bilet girer. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin ve oturumun bitişinden (geç olanı) bir gün sonra kapı görevlisine, ekip taramasıyla gelene ve yalnız ticket:validate taşıyana kapanır (reason event_ended); etkinliği düzenleyebilen ya da bilet verebilen kişi kullanmayı sürdürür.
 //	@ID				checkInTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -491,7 +491,7 @@ func (h *TicketHandler) ListByEvent(c fiber.Ctx) error {
 //	@Success		201			{object}	ticket.CheckIn
 //	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz (invalid_id) ya da oturum biletin etkinliğinde değil (session_not_in_event)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed; reason: event_not_published, event_cancelled)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed; reason: event_not_published, event_cancelled, event_ended)"
 //	@Failure		404			{object}	openapi.Problem	"Bilet ya da oturum yok, ya da görülemeyen taslak"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
 //	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
@@ -521,7 +521,7 @@ func (h *TicketHandler) CheckIn(c fiber.Ctx) error {
 // the Ticket had none at the Session; the rest as CheckIn.
 //
 //	@Summary		Biletin yoklamasını geri al
-//	@Description	Kapı masası biletin oturumdaki yanlış yoklamasını geri alır; biletin o oturumda yoklaması yoksa 404. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapı masası biletin oturumdaki yanlış yoklamasını geri alır; biletin o oturumda yoklaması yoksa 404. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin ve oturumun bitişinden (geç olanı) bir gün sonra kapı görevlisine, ekip taramasıyla gelene ve yalnız ticket:validate taşıyana kapanır (reason event_ended); etkinliği düzenleyebilen ya da bilet verebilen kişi kullanmayı sürdürür.
 //	@ID				undoTicketCheckIn
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -530,7 +530,7 @@ func (h *TicketHandler) CheckIn(c fiber.Ctx) error {
 //	@Success		204			"Geri alındı"
 //	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz (invalid_id) ya da oturum biletin etkinliğinde değil (session_not_in_event)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı: taslak, iptal edilmiş etkinlik (session_closed)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (session_closed; reason: event_not_published, event_cancelled, event_ended)"
 //	@Failure		404			{object}	openapi.Problem	"Bilet, oturum ya da yoklama yok, ya da görülemeyen taslak"
 //	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/tickets/{ticketId}/sessions/{sessionId}/check-in [delete]
@@ -558,7 +558,7 @@ func (h *TicketHandler) UndoCheckIn(c fiber.Ctx) error {
 // resolve and scan answers carry. 404 for a check-in of another Session.
 //
 //	@Summary		Yoklamayı geri al
-//	@Description	Kapıda alınmış bir yoklamayı kendi kimliğiyle geri alır (kapı etkinliği, resolve ve scan yanıtlarındaki id). Mekân girişi kipinde (venue) aynı id günün mekân girişini (kind entry) geri alır. Başka oturumun yoklaması 404. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapıda alınmış bir yoklamayı kendi kimliğiyle geri alır (kapı etkinliği, resolve ve scan yanıtlarındaki id). Mekân girişi kipinde (venue) aynı id günün mekân girişini (kind entry) geri alır. Başka oturumun yoklaması 404. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin ve oturumun bitişinden (geç olanı) bir gün sonra kapı görevlisine, ekip taramasıyla gelene ve yalnız ticket:validate taşıyana kapanır (reason event_ended); etkinliği düzenleyebilen ya da bilet verebilen kişi kullanmayı sürdürür.
 //	@ID				deleteSessionCheckIn
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -567,7 +567,7 @@ func (h *TicketHandler) UndoCheckIn(c fiber.Ctx) error {
 //	@Success		204			"Geri alındı"
 //	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz (invalid_id) ya da oturum biletin etkinliğinde değil (session_not_in_event)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı: taslak, iptal edilmiş etkinlik (session_closed)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (session_closed; reason: event_not_published, event_cancelled, event_ended)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum, yoklama ya da bilet yok"
 //	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/sessions/{sessionId}/check-ins/{checkInId} [delete]
@@ -702,7 +702,7 @@ func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
 // projection screen instead, with its own use cap.
 //
 //	@Summary		Kapı QR'ı üret
-//	@Description	Kapıdaki ekran için imzalı, kısa ömürlü kapı QR'ı (use=door, varsayılan), projeksiyon için yoklama QR'ı (use=display, kendi kullanım sınırıyla) ya da basılabilir sabit QR (use=static; DOOR_QR_STATIC=off değilse ve oturumun başlangıç ve bitişi varsa, validFrom ile validUntil arasında geçerli). Ekran refreshAfterSeconds sonra yenisini ister. svg=1 ile QR'ın SVG çizimi de svg alanında gelir. Kişi başına dakikada 30 üretim; aşılınca 429 (door_qr_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapıdaki ekran için imzalı, kısa ömürlü kapı QR'ı (use=door, varsayılan), projeksiyon için yoklama QR'ı (use=display, kendi kullanım sınırıyla) ya da basılabilir sabit QR (use=static; DOOR_QR_STATIC=off değilse ve oturumun başlangıç ve bitişi varsa, validFrom ile validUntil arasında geçerli). Ekran refreshAfterSeconds sonra yenisini ister. svg=1 ile QR'ın SVG çizimi de svg alanında gelir. Kişi başına dakikada 30 üretim; aşılınca 429 (door_qr_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin ve oturumun bitişinden (geç olanı) bir gün sonra kapı görevlisine, ekip taramasıyla gelene ve yalnız ticket:validate taşıyana kapanır (reason event_ended); etkinliği düzenleyebilen ya da bilet verebilen kişi kullanmayı sürdürür.
 //	@ID				mintDoorQR
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -713,7 +713,7 @@ func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
 //	@Success		201			{object}	DoorQRWithSVG	"svg alanı yalnız svg=1 ile"
 //	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da use (invalid_query) geçersiz, sabit QR kapalı (door_qr_static_off) ya da oturumun saatleri yok (session_times_required)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed; reason: event_not_published, event_cancelled, event_ended)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
 //	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429			{object}	openapi.Problem	"Üretim bütçesi aşıldı (door_qr_rate_limited)"
@@ -769,7 +769,7 @@ type doorQRWithSVG struct {
 // checks it in.
 //
 //	@Summary		Kapı masasında bul ve yoklama al
-//	@Description	Kapı masası bileti bulur ve yoklamasını alır: query bilet kodu, ad soyad ya da e-posta (önce bilet kodu denenir); personId kişinin kimliği. Biri gerekli. Birden çok bilet eşleşirse 409 ambiguous_match. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapı masası bileti bulur ve yoklamasını alır: query bilet kodu, ad soyad ya da e-posta (önce bilet kodu denenir); personId kişinin kimliği. Biri gerekli. Birden çok bilet eşleşirse 409 ambiguous_match. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin ve oturumun bitişinden (geç olanı) bir gün sonra kapı görevlisine, ekip taramasıyla gelene ve yalnız ticket:validate taşıyana kapanır (reason event_ended); etkinliği düzenleyebilen ya da bilet verebilen kişi kullanmayı sürdürür.
 //	@ID				resolveDoorCheckIn
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -780,7 +780,7 @@ type doorQRWithSVG struct {
 //	@Success		201			{object}	ticket.DoorCheckIn
 //	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, personId kimlik değil (door_target_invalid), arama boş (door_query_required)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed; reason: event_not_published, event_cancelled, event_ended)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum ya da bilet yok, ya da görülemeyen taslağın"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), birden çok eşleşme (ambiguous_match), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
 //	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
@@ -817,7 +817,7 @@ func (h *TicketHandler) ResolveAndCheckIn(c fiber.Ctx) error {
 // check-ins at the Session and how many it has.
 //
 //	@Summary		Kapı etkinliğini listele
-//	@Description	Oturumun son 20 yoklaması (en yenisi önce) ve toplamı. Mekân girişi kipinde (venue) günün mekân girişleri de kind entry ile gelir; kind=check_in yalnız oturumun yoklamalarını verir. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Oturumun son 20 yoklaması (en yenisi önce) ve toplamı. Mekân girişi kipinde (venue) günün mekân girişleri de kind entry ile gelir; kind=check_in yalnız oturumun yoklamalarını verir. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin ve oturumun bitişinden (geç olanı) bir gün sonra kapı görevlisine, ekip taramasıyla gelene ve yalnız ticket:validate taşıyana kapanır (reason event_ended); etkinliği düzenleyebilen ya da bilet verebilen kişi kullanmayı sürdürür.
 //	@ID				listSessionCheckIns
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -827,7 +827,7 @@ func (h *TicketHandler) ResolveAndCheckIn(c fiber.Ctx) error {
 //	@Success		200			{object}	ticket.DoorActivity
 //	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da kind (invalid_query) geçersiz"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (session_closed; reason: event_ended)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
 //	@Router			/sessions/{sessionId}/check-ins [get]
 func (h *TicketHandler) DoorActivity(c fiber.Ctx) error {
