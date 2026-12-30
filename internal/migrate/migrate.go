@@ -3977,6 +3977,23 @@ $guard$)
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.communication_preferences') AND conname = 'communication_preferences_category_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''account''%'`,
+	// A User and a guest's Tickets by e-mail, and an Event's certificate jobs.
+	20261231200000: `
+		SELECT 1 FROM pg_index
+		WHERE indexrelid = to_regclass('public.users_email_idx') AND indrelid = to_regclass('public.users')
+		  AND indisvalid AND pg_get_indexdef(indexrelid) LIKE '%(lower(email))'`,
+	20261231200100: `
+		SELECT 1 FROM pg_index
+		WHERE indexrelid = to_regclass('public.users_school_email_idx') AND indrelid = to_regclass('public.users')
+		  AND indisvalid AND pg_get_indexdef(indexrelid) LIKE '%(lower(school_email)) WHERE (school_email <> ''''::text)'`,
+	20261231200200: `
+		SELECT 1 FROM pg_index
+		WHERE indexrelid = to_regclass('public.tickets_guest_email_idx') AND indrelid = to_regclass('public.tickets')
+		  AND indisvalid AND pg_get_indexdef(indexrelid) LIKE '%(lower(guest_email)) WHERE (guest_email <> ''''::text)'`,
+	20261231200300: `
+		SELECT 1 FROM pg_index
+		WHERE indexrelid = to_regclass('public.certificate_jobs_event_idx') AND indrelid = to_regclass('public.certificate_jobs')
+		  AND indisvalid AND pg_get_indexdef(indexrelid) LIKE '%(event_id, ticket_id)'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
@@ -3989,6 +4006,10 @@ var concurrentIndexes = map[int64]string{
 	20261005140000: "url_hits_personal_at_idx",
 	20261007120000: "url_hits_personal_at_v3_idx",
 	20261223172000: "attendance_mails_summary_key",
+	20261231200000: "users_email_idx",
+	20261231200100: "users_school_email_idx",
+	20261231200200: "tickets_guest_email_idx",
+	20261231200300: "certificate_jobs_event_idx",
 }
 
 // LockName names the advisory lock Apply holds while it migrates. Advisory
