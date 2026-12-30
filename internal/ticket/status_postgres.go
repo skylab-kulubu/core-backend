@@ -43,7 +43,9 @@ func (s *PostgresStore) CancelTelling(ctx context.Context, id uuid.UUID, by Canc
 		if status != StatusCancelled {
 			var checkedIn, entrant bool
 			if err := tx.QueryRow(ctx, `
-				SELECT EXISTS (SELECT 1 FROM ticket_checkins WHERE ticket_id = $1),
+				SELECT EXISTS (SELECT 1 FROM ticket_checkins WHERE ticket_id = $1)
+				       OR EXISTS (SELECT 1 FROM tickets t JOIN events e ON e.id = t.event_id
+				                  WHERE t.id = $1 AND `+event.VenueAttendedSQL+`),
 				       EXISTS (SELECT 1 FROM competition_entrant_members m
 				               JOIN competition_entrants e ON e.id = m.entrant_id
 				               WHERE m.ticket_id = $1 AND e.status = 'active')`, id).Scan(&checkedIn, &entrant); err != nil {
@@ -92,19 +94,35 @@ func (s *PostgresStore) CancelTelling(ctx context.Context, id uuid.UUID, by Canc
 	return got, changed, nil
 }
 
-// CancelBlocked is CancelBlockStore's: the Tickets of ids with a check-in
-// or of a Competition's current Entrant, in one query (Cancel's test).
+// VenueAttended is VenueAttendanceStore's, in one query.
+func (s *PostgresStore) VenueAttended(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	return s.ticketSet(ctx, `
+		SELECT t.id FROM tickets t JOIN events e ON e.id = t.event_id
+		WHERE t.id = ANY($1) AND `+event.VenueAttendedSQL, ids)
+}
+
+// CancelBlocked is CancelBlockStore's: the Tickets of ids that attended (a
+// check-in, or a Venue entry where that is the attendance) or of a
+// Competition's current Entrant, in one query (Cancel's test).
 func (s *PostgresStore) CancelBlocked(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
-	out := map[uuid.UUID]bool{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := s.pool.Query(ctx, `
+	return s.ticketSet(ctx, `
 		SELECT ticket_id FROM ticket_checkins WHERE ticket_id = ANY($1)
+		UNION
+		SELECT t.id FROM tickets t JOIN events e ON e.id = t.event_id
+		WHERE t.id = ANY($1) AND `+event.VenueAttendedSQL+`
 		UNION
 		SELECT m.ticket_id FROM competition_entrant_members m
 		JOIN competition_entrants e ON e.id = m.entrant_id
 		WHERE m.ticket_id = ANY($1) AND e.status = 'active'`, ids)
+}
+
+// ticketSet is the Tickets of ids ($1) that query answers.
+func (s *PostgresStore) ticketSet(ctx context.Context, query string, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, query, ids)
 	if err != nil {
 		return nil, err
 	}

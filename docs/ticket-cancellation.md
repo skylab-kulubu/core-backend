@@ -67,7 +67,9 @@ personal data; erasure also clears the operator's `cancel_reason`, which may
 name the person), the single Ticket reads (`GET /v1/tickets/{id}`, the panel's
 `?status=`), the ticket page (to say `ticket_cancelled`) and the
 re-registration below. Check-in counts need no filter: a Ticket with a
-check-in cannot be cancelled.
+check-in cannot be cancelled; nor, on an Event with no live Session, one
+with a Venue entry. On an Event with a live Session a cancelled Ticket may
+have a Venue entry: a reader of entries as attendance filters by status.
 
 ## Lists
 
@@ -95,8 +97,13 @@ characters (`400 cancel_reason_too_long` with `max` over), `notify` whether the 
 - **`200`** the Ticket, `status: "cancelled"`, `cancelledBy: "operator"`. A
   Ticket already cancelled answers `200` as it is (no second audit row).
 - **`409 event_ended`** once the Event is over;
-  **`409 ticket_checked_in`** for a Ticket with a check-in (undo it first,
-  `DELETE /v1/tickets/{id}/sessions/{sessionId}/check-in`);
+  **`409 ticket_checked_in`** for a Ticket that attended: one with a
+  check-in (undo it first,
+  `DELETE /v1/tickets/{id}/sessions/{sessionId}/check-in`), or, on an Event
+  with no live Session, whose door writes no check-in, one with a Venue
+  entry (undo it at the Event's door,
+  `DELETE /v1/events/{id}/entries/{entryId}`). With a live Session a Venue
+  entry is not attendance and stops nothing ([venue-entry.md](venue-entry.md));
   **`409 ticket_in_competition`** for a Ticket of a Competition's current
   Entrant ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md); a withdrawn or disqualified Entrant's Ticket may go).
 - The Ticket's "Biletin hazır" mail still waiting is dropped. Its link and
@@ -136,9 +143,13 @@ ticket page with its key, `POST /v1/public/tickets/{key}/cancel`
   and the Event; the page's: the request only).
 - `GET /v1/public/tickets/{key}` and each Ticket of `GET /v1/tickets/me`
   say `cancellable`, so the page, Hesap Merkezi and sky-app show the button
-  only while it works: the rule above, and neither a check-in nor a current
-  Entrant (read in one query for the whole list). No other answer carries
-  it.
+  only while it works: the rule above, and neither attendance (a check-in,
+  or a Venue entry on an Event with no live Session) nor a current Entrant
+  (read in one query for the whole list). No other answer carries it.
+- The panel reads the same from `checkIns` and `venueAttended`: `true` on a
+  Ticket of `GET /v1/events/{id}/tickets` and `GET /v1/tickets/{id}` whose
+  Venue entry is its attendance, left out otherwise (the Event has a live
+  Session, or the Ticket has no entry).
 
 ## `POST /v1/tickets/{id}/restore`
 

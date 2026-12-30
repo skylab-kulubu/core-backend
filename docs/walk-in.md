@@ -53,7 +53,8 @@ after as the door's scans.
 
 1. The person's Ticket is looked for by the e-mail: a guest Ticket written
    for it, then the Ticket of the member whose account e-mail (primary or
-   school) it is.
+   school) it is. An active one goes before one that is not: a cancelled
+   guest Ticket does not hide the member's active one.
    - Active: nothing is written to it, `200` with `"result": "existing"`.
    - Waitlisted: `409 ticket_waitlisted` (an operator promotes it).
    - Cancelled by an operator or by its form: `409 ticket_cancelled` (an

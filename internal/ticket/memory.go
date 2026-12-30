@@ -207,6 +207,13 @@ func (s *MemoryStore) CancelTelling(ctx context.Context, id uuid.UUID, by Cancel
 			return Ticket{}, false, ErrTicketCheckedIn
 		}
 	}
+	attended, err := s.venueAttendedLocked(ctx, t)
+	if err != nil {
+		return Ticket{}, false, err
+	}
+	if attended {
+		return Ticket{}, false, ErrTicketCheckedIn
+	}
 	was := t.StatusOf()
 	now := time.Now().UTC()
 	t.Status, t.StatusChangedAt, t.WaitlistedAt = StatusCancelled, &now, nil
@@ -224,12 +231,75 @@ func (s *MemoryStore) CancelTelling(ctx context.Context, id uuid.UUID, by Cancel
 	return s.withCheckInsLocked(t), true, nil
 }
 
-// CancelBlocked is the database's, by the check-ins alone (the memory
-// store keeps no Competitions).
-func (s *MemoryStore) CancelBlocked(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+// sessionLister lists an Event's current days and their current Sessions
+// (event.Store).
+type sessionLister interface {
+	ListDays(ctx context.Context, eventID uuid.UUID) ([]event.Day, error)
+	ListSessions(ctx context.Context, dayID uuid.UUID) ([]event.Session, error)
+}
+
+// venueAttendedLocked is event.VenueAttendedSQL for t; s.mu is held. False
+// for a store that reads no Sessions (UseEvents).
+func (s *MemoryStore) venueAttendedLocked(ctx context.Context, t Ticket) (bool, error) {
+	events, ok := s.events.(sessionLister)
+	if !ok {
+		return false, nil
+	}
+	entered := false
+	for _, e := range s.entries {
+		entered = entered || e.TicketID == t.ID
+	}
+	if !entered {
+		return false, nil
+	}
+	days, err := events.ListDays(ctx, t.EventID)
+	if err != nil {
+		return false, err
+	}
+	for _, day := range days {
+		sessions, err := events.ListSessions(ctx, day.ID)
+		if err != nil {
+			return false, err
+		}
+		for _, sess := range sessions {
+			if !sess.Cancelled {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+// VenueAttended is the database's.
+func (s *MemoryStore) VenueAttended(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := map[uuid.UUID]bool{}
+	for _, id := range ids {
+		t, ok := s.byID[id]
+		if !ok {
+			continue
+		}
+		attended, err := s.venueAttendedLocked(ctx, t)
+		if err != nil {
+			return nil, err
+		}
+		if attended {
+			out[id] = true
+		}
+	}
+	return out, nil
+}
+
+// CancelBlocked is the database's, by the attendance alone (the memory
+// store keeps no Competitions).
+func (s *MemoryStore) CancelBlocked(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out, err := s.VenueAttended(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, id := range ids {
 		for _, c := range s.checkIns {
 			if c.TicketID == id {
