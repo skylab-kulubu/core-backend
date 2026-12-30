@@ -290,10 +290,21 @@ func (s *Service) deliver(ctx context.Context, claimed Queued, report *Report) e
 			return err
 		}
 		report.Sent++
-		for _, id := range r.tickets {
-			if err := s.config.Queue.RecordSend(ctx, claimed.ID, id); err != nil {
-				return err
-			}
+		if err := s.recordSends(ctx, claimed, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recordSends records whom a send reached, also while core is stopping: the
+// row is taken again once its lease runs out, and must not tell them again.
+func (s *Service) recordSends(ctx context.Context, claimed Queued, r *recipient) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	for _, id := range r.tickets {
+		if err := s.config.Queue.RecordSend(ctx, claimed.ID, id); err != nil {
+			return err
 		}
 	}
 	return nil

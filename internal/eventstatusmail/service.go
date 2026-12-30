@@ -239,13 +239,24 @@ func (s *Service) deliver(ctx context.Context, claimed event.StatusMail, report 
 		}
 		report.Sent++
 		s.count("sent")
-		for _, id := range r.tickets {
-			if err := s.config.Queue.RecordStatusMailSend(ctx, claimed.ID, id); err != nil {
-				return false, err
-			}
+		if err := s.recordSends(ctx, claimed, r); err != nil {
+			return false, err
 		}
 	}
 	return true, nil
+}
+
+// recordSends records whom a send reached, also while core is stopping: the
+// mail is taken again once its lease runs out, and must not go to them again.
+func (s *Service) recordSends(ctx context.Context, claimed event.StatusMail, r *recipient) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	for _, id := range r.tickets {
+		if err := s.config.Queue.RecordStatusMailSend(ctx, claimed.ID, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // current reports whether claimed still tells what the Event is: a

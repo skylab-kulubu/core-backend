@@ -2,6 +2,7 @@ package eventstatusmail_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"maps"
@@ -45,9 +46,12 @@ type fakeMail struct {
 
 func (m *fakeMail) EventStatusConfigured(kind mail.EventStatusKind) bool { return !m.off[kind] }
 
-func (m *fakeMail) EventStatus(_ context.Context, kind mail.EventStatusKind, key string, to mail.EventStatusRecipient, eventID uuid.UUID, vars map[string]string, expiresAt *time.Time) error {
+func (m *fakeMail) EventStatus(ctx context.Context, kind mail.EventStatusKind, key string, to mail.EventStatusRecipient, eventID uuid.UUID, vars map[string]string, expiresAt *time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if ctx.Err() != nil {
+		return &mail.SendError{}
+	}
 	if err := m.fail[to.Email]; err != nil {
 		m.tried = append(m.tried, sent{kind: kind, key: key, to: to.Email})
 		return err
@@ -74,6 +78,17 @@ func (m *fakeMail) to(kind mail.EventStatusKind) []string {
 	return out
 }
 
+// stoppableQueue records a send as PostgreSQL would: not under a context that
+// has ended.
+type stoppableQueue struct{ *event.MemoryStore }
+
+func (q stoppableQueue) RecordStatusMailSend(ctx context.Context, mailID, ticketID uuid.UUID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return q.MemoryStore.RecordStatusMailSend(ctx, mailID, ticketID)
+}
+
 type env struct {
 	events  *event.MemoryStore
 	tickets *ticket.MemoryStore
@@ -95,7 +110,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e.svc = event.NewService(e.events, authz.NewAuthorizer(authz.DefaultPolicy()))
 	worker, err := eventstatusmail.NewService(eventstatusmail.Config{
-		Queue: e.events, Events: e.events, Tickets: e.tickets, Users: e.users, Mail: e.mail,
+		Queue: stoppableQueue{e.events}, Events: e.events, Tickets: e.tickets, Users: e.users, Mail: e.mail,
 		Now: func() time.Time { return time.Now().UTC().Add(e.shift) }, Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {
@@ -279,6 +294,31 @@ func TestAnUnansweredGuestMailIsTriedAgainUnderItsKey(t *testing.T) {
 	}
 	if len(got) != 2 || !maps.Equal(got, want) || want["ada@example.com"] == want["grace@example.com"] {
 		t.Fatalf("keys %v, want %v", got, want)
+	}
+}
+
+// Core stops while a guest's mail goes and SkyNotify answers it: the guest is
+// recorded, so the core that takes the mail next does not send it again.
+func TestStoppingCoreMidSendDoesNotMailAGuestTwice(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.guest(t, "ada@example.com", "Ada")
+	e.guest(t, "grace@example.com", "Grace")
+	if _, err := e.svc.Cancel(t.Context(), e.leader, e.ev.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	e.mail.onSend = cancel
+	if _, err := e.worker.Pass(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
+	e.mail.onSend = nil
+	e.shift += time.Hour
+	if report := e.pass(t); report.Sent != 1 || report.Mails != 1 {
+		t.Fatalf("the next core %+v", report)
+	}
+	if got := e.mail.to(mail.EventStatusCancelled); !slices.Equal(got, []string{"ada@example.com", "grace@example.com"}) {
+		t.Fatalf("sent to %v", got)
 	}
 }
 

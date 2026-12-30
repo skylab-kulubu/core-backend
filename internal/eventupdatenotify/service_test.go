@@ -65,7 +65,10 @@ func (q *memQueue) Sends(_ context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	return slices.Clone(q.sends[id]), nil
 }
 
-func (q *memQueue) RecordSend(_ context.Context, id, ticketID uuid.UUID) error {
+func (q *memQueue) RecordSend(ctx context.Context, id, ticketID uuid.UUID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if !slices.Contains(q.sends[id], ticketID) {
@@ -112,10 +115,18 @@ type call struct {
 type fakeMail struct {
 	calls []call
 	fail  map[string]error
+	// onSend runs during each send.
+	onSend func(mail.TicketHolder)
 }
 
-func (m *fakeMail) EventUpdated(_ context.Context, key string, holder mail.TicketHolder, vars map[string]string, source mail.NotificationSource, expiresAt *time.Time) error {
+func (m *fakeMail) EventUpdated(ctx context.Context, key string, holder mail.TicketHolder, vars map[string]string, source mail.NotificationSource, expiresAt *time.Time) error {
+	if ctx.Err() != nil {
+		return &mail.SendError{}
+	}
 	m.calls = append(m.calls, call{key, holder, vars, source, expiresAt})
+	if m.onSend != nil {
+		m.onSend(holder)
+	}
 	name := holder.Email
 	if holder.Sub != uuid.Nil {
 		name = holder.Sub.String()
@@ -537,6 +548,51 @@ func TestStoppingCoreLeavesTheRowToItsLease(t *testing.T) {
 	}
 	if f.queue.len() != 1 || f.queue.rows[0].Attempts != 0 {
 		t.Fatalf("row %+v: kept, no failure counted", f.queue.rows)
+	}
+}
+
+// Core stops while a guest's mail goes. Answered, the guest is recorded and
+// not told again by the next core; cut off, the guest is told again under the
+// same key, which SkyNotify answers without a second mail.
+func TestStoppingCoreMidSendDoesNotMailAGuestTwice(t *testing.T) {
+	for name, answered := range map[string]bool{"answered": true, "cut off": false} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			f.tickets[4].GuestEmail = "ece@example.com" // told after Can
+			row := f.queue1(nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			f.mail.onSend = func(holder mail.TicketHolder) {
+				if holder.Email == "can@example.com" {
+					cancel()
+				}
+			}
+			if !answered {
+				f.mail.fail = map[string]error{"can@example.com": &mail.SendError{}}
+			}
+			if _, err := f.svc.Pass(ctx); !errors.Is(err, context.Canceled) {
+				t.Fatalf("err %v", err)
+			}
+			f.queue.due[row.ID] = now
+			f.mail.onSend, f.mail.fail = nil, nil
+			if _, err := f.svc.Pass(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			var keys []string
+			for _, c := range f.mail.calls {
+				if c.holder.Email == "can@example.com" {
+					keys = append(keys, c.key)
+				}
+			}
+			key := eventupdatenotify.IdempotencyKey(row.ID, f.tickets[1].ID)
+			want := []string{key}
+			if !answered {
+				want = []string{key, key}
+			}
+			if !slices.Equal(keys, want) {
+				t.Fatalf("keys %v, want %v", keys, want)
+			}
+		})
 	}
 }
 
