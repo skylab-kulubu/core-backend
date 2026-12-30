@@ -40,15 +40,24 @@ With `SECURITY_NOTIFICATION=on` the person gets one notice for each of these wri
 
 ## The user list
 
-The panel's Users page lists people a page at a time from core's own `users` rows (Panel Paket 2). `GET /v1/users` still answers the whole realm from Keycloak in one array, or a `q` search; the panel opens the full list only from this route.
+The panel's Users page lists people a page at a time from core's own `users` rows (Panel Paket 2). `GET /v1/users` still answers the whole realm from Keycloak in one array, or a `q` search ([below](#the-people-search)); the panel opens the full list only from this route.
 
 `GET /v1/users/directory?page=1&size=50&q=&filter=` → `{"items": [...], "total": N, "page": P, "size": S}`, `Cache-Control: no-store`.
 
 - **Rows.** Active accounts only (no one being erased or erased), newest first: `created_at` descending, then `id`. `created_at` is when core's row was made, which the user sync and the first sign-in do ([user-sync.md](user-sync.md)); a person Keycloak holds and core has no row for yet is not listed. Keycloak is not read.
-- **Query.** `page` counts from 1; `size` is 50 by default and at most 100 (a bigger one is 100). A `page` or `size` that is not a positive number is 400; a `page` past 1 000 000 is 400 `page_invalid`. `q` is a case-insensitive part of the e-mail, the first name, the last name, both names, the school e-mail, the Sky number or the username, as core's own people search (`user.Store.Search`). `filter`: empty for everyone, `no_school_email` for those without a school e-mail, `new` for those whose row was created this month in Europe/Istanbul; anything else is 400.
+- **Query.** `page` counts from 1; `size` is 50 by default and at most 100 (a bigger one is 100). A `page` or `size` that is not a positive number is 400; a `page` past 1 000 000 is 400 `page_invalid`. `q` is a part of the e-mail, the first name, the last name, both names, the school e-mail, the Sky number or the username, in any case and with or without the Turkish letters, as core's own people search (`user.Store.Search`). `filter`: empty for everyone, `no_school_email` for those without a school e-mail, `new` for those whose row was created this month in Europe/Istanbul; anything else is 400.
 - **Items.** Each is the entry `GET /v1/users` answers (`id`, `email`, `firstName`, `lastName`, `username`, `schoolEmail`, `skyNumber`, `profilePictureUrl` and `profilePictureSizes` when there is a picture, `status: "active"`, `displayName`), from core's row, with `createdAt` (RFC 3339).
 - **Who.** `GET /v1/users`'s rule: the User Read decision (`users:read`, `users:manage`, Privileged and Privileged readers), else 403; the Forms seat search has no counterpart here. A caller without `ReadFull` (`users:read` alone) gets `GET /v1/users`'s limited entry (`id`, `email`, names, picture, `status`, `displayName`; no `createdAt`), its `q` matches the e-mail and the names alone, and a `filter` is 403, since it would tell what the entry leaves out.
 - **Older core.** A core without this route reads `/v1/users/directory` as `GET /v1/users/{id}` and answers 400 (`directory` is no id). The panel falls back to its old opening on 400, 404 or 405, but ships after this route: core first, then the panel.
+
+### The people search
+
+`GET /v1/users?q=` answers everyone who matches, in one array. Its reader and fields are `GET /v1/users`'s: a caller without `ReadFull` is answered the limited entry and searches the e-mail and the names alone.
+
+- **From core's rows.** One query over the active `users` rows. The realm is not read: the panel searches at every pause in typing.
+- **And one Keycloak search,** its first 500 people, for whom the rows cannot find: a person core has no row for (signed up within the last [user sync](user-sync.md) pass, or disabled before core knew them), and one whose row is behind Keycloak's e-mail or username. Keycloak does not fold letters, so it is asked with a wider pattern (`user.FoldPattern`: `isik` is `*k*`) and core matches what comes back. In a realm of more than 500 accounts a short query may leave out a person without a row; a longer one finds them. When Keycloak does not answer, the search is an error, not a shorter list.
+- **Turkish letters.** ı, I, İ and i are one letter, as are ş and s, ğ and g, ü and u, ö and o, ç and c, in any case: `isik`, `ışık` and `IŞIK` find Işık. The one table is `user.FoldName`; `core_name_fold` is the same in Postgres, and a test holds the two together. The directory, a Group's member candidates and an Event's `assignable-users` search by it too.
+- **No index.** A part of a text cannot use the folded name indexes, which serve a name's beginning; the query reads the active rows.
 
 ## Club e-mail
 

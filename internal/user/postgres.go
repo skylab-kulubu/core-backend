@@ -243,27 +243,36 @@ func (s *PostgresStore) SetYTUProfile(ctx context.Context, id uuid.UUID, p ytu.P
 	return got, err
 }
 
+// peopleSearch matches the query $1 as a part of any field a person is
+// searched by, peopleNameSearch of the e-mail and the names alone; both
+// folded (core_name_fold, FoldName in Postgres), so "isik" finds "Işık". A
+// line break between the fields keeps a match inside one of them.
+const (
+	peopleSearch = `strpos(core_name_fold(concat_ws(E'\n', email, first_name || ' ' || last_name,
+		school_email, sky_number, username)), core_name_fold($1)) > 0`
+	peopleNameSearch = `strpos(core_name_fold(concat_ws(E'\n', email, first_name || ' ' || last_name)),
+		core_name_fold($1)) > 0`
+)
+
 func (s *PostgresStore) Search(ctx context.Context, q string) ([]User, error) {
-	return s.search(ctx, q, 0)
+	return s.search(ctx, q, peopleSearch, 0)
 }
 
+// SearchLimit is Search by the e-mail and the names alone, at most limit.
 func (s *PostgresStore) SearchLimit(ctx context.Context, q string, limit int) ([]User, error) {
-	return s.search(ctx, q, limit)
+	return s.search(ctx, q, peopleNameSearch, limit)
 }
 
-func (s *PostgresStore) search(ctx context.Context, q string, limit int) ([]User, error) {
+func (s *PostgresStore) search(ctx context.Context, q, match string, limit int) ([]User, error) {
 	needle := strings.TrimSpace(q)
+	out := make([]User, 0)
+	if foldsToNothing(needle) {
+		return out, nil
+	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+userCols+`
 		FROM users
-		WHERE account_state = 'active' AND (
-		   lower(email) LIKE '%' || lower($1) || '%'
-		   OR lower(school_email) LIKE '%' || lower($1) || '%'
-		   OR lower(sky_number) LIKE '%' || lower($1) || '%'
-		   OR lower(username) LIKE '%' || lower($1) || '%'
-		   OR lower(first_name) LIKE '%' || lower($1) || '%'
-		   OR lower(last_name) LIKE '%' || lower($1) || '%'
-		   OR lower(first_name || ' ' || last_name) LIKE '%' || lower($1) || '%')
+		WHERE account_state = 'active' AND `+match+`
 		ORDER BY last_name, first_name, email
 		LIMIT CASE WHEN $2 > 0 THEN $2 ELSE NULL END
 	`, needle, limit)
@@ -271,7 +280,6 @@ func (s *PostgresStore) search(ctx context.Context, q string, limit int) ([]User
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]User, 0)
 	for rows.Next() {
 		u, err := scanUser(rows)
 		if err != nil {
@@ -282,28 +290,10 @@ func (s *PostgresStore) search(ctx context.Context, q string, limit int) ([]User
 	return out, rows.Err()
 }
 
-// directorySearch is search's match; directoryNameSearch the e-mail and
-// names part of it alone (DirectoryQuery.NamesOnly).
-const (
-	directorySearch = `(
-		   lower(email) LIKE '%' || lower($1) || '%'
-		   OR lower(school_email) LIKE '%' || lower($1) || '%'
-		   OR lower(sky_number) LIKE '%' || lower($1) || '%'
-		   OR lower(username) LIKE '%' || lower($1) || '%'
-		   OR lower(first_name) LIKE '%' || lower($1) || '%'
-		   OR lower(last_name) LIKE '%' || lower($1) || '%'
-		   OR lower(first_name || ' ' || last_name) LIKE '%' || lower($1) || '%')`
-	directoryNameSearch = `(
-		   lower(email) LIKE '%' || lower($1) || '%'
-		   OR lower(first_name) LIKE '%' || lower($1) || '%'
-		   OR lower(last_name) LIKE '%' || lower($1) || '%'
-		   OR lower(first_name || ' ' || last_name) LIKE '%' || lower($1) || '%')`
-)
-
 func (s *PostgresStore) ListDirectory(ctx context.Context, q DirectoryQuery) (DirectoryPage, error) {
-	match := directorySearch
+	match := peopleSearch
 	if q.NamesOnly {
-		match = directoryNameSearch
+		match = peopleNameSearch
 	}
 	var since *time.Time
 	if !q.CreatedSince.IsZero() {
@@ -315,6 +305,9 @@ func (s *PostgresStore) ListDirectory(ctx context.Context, q DirectoryQuery) (Di
 		AND ($3::timestamptz IS NULL OR created_at >= $3)`
 	needle := strings.TrimSpace(q.Query)
 	page := DirectoryPage{Users: make([]User, 0)}
+	if foldsToNothing(needle) {
+		return page, nil
+	}
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE `+where,
 		needle, q.NoSchoolEmail, since,
 	).Scan(&page.Total); err != nil {

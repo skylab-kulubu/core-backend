@@ -41152,7 +41152,7 @@
         },
         "/events/{eventId}/assignable-users": {
             "get": {
-                "description": "\"Katılımcı ekle\" için kişi arar: adında, soyadında ya da e-postasında q geçen kişiler (kulüp dizini ve core'un kayıtları), soyada göre sıralı, en çok 20. q iki karakterden kısaysa boş liste. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi.",
+                "description": "\"Katılımcı ekle\" için kişi arar: adında, soyadında, ad soyadında ya da e-postasında q geçen kişiler (kulüp dizini ve core'un kayıtları; Türkçe harf ayrımı yok), soyada göre sıralı, en çok 20. q iki karakterden kısaysa boş liste. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi.",
                 "operationId": "listAssignableUsers",
                 "parameters": [
                     {
@@ -72445,7 +72445,7 @@
         },
         "/users": {
             "get": {
-                "description": "Keycloak'taki kişiler; silinmiş ya da silinmekte olanlar listede yok, ötekiler status active ile döner. q ad, soyad ve e-postada arar. role=skyforms:… verilirse yalnız o Forms rolünü taşıyanlar. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur. users:manage ve Privileged okuyucu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan kayıtlı kişi ya da Forms koltuğu sahibi yalnız role=skyforms:access ile koltuk sahiplerini arar (açıksa): q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama (aşılınca 429 rate_limited).",
+                "description": "Keycloak'taki kişiler; silinmiş ya da silinmekte olanlar listede yok, ötekiler status active ile döner. q ad, soyad, ad soyad ve e-postada, kaydın tamamını görende okul e-postası, Sky numarası ve kullanıcı adında da arar; büyük küçük harf ve Türkçe harf ayrımı yok (isik, Işık'ı bulur). role=skyforms:… verilirse yalnız o Forms rolünü taşıyanlar. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur. users:manage ve Privileged okuyucu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan kayıtlı kişi ya da Forms koltuğu sahibi yalnız role=skyforms:access ile koltuk sahiplerini arar (açıksa): q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama (aşılınca 429 rate_limited).",
                 "operationId": "listUsers",
                 "parameters": [
                     {

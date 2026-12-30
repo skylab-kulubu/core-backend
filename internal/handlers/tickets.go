@@ -227,7 +227,7 @@ func (h *TicketHandler) ApplyForOther(c fiber.Ctx) error {
 // ListAssignableUsers finds the people "Katılımcı ekle" may add.
 //
 //	@Summary		Eklenebilecek kişileri ara
-//	@Description	"Katılımcı ekle" için kişi arar: adında, soyadında ya da e-postasında q geçen kişiler (kulüp dizini ve core'un kayıtları), soyada göre sıralı, en çok 20. q iki karakterden kısaysa boş liste. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi.
+//	@Description	"Katılımcı ekle" için kişi arar: adında, soyadında, ad soyadında ya da e-postasında q geçen kişiler (kulüp dizini ve core'un kayıtları; Türkçe harf ayrımı yok), soyada göre sıralı, en çok 20. q iki karakterden kısaysa boş liste. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi.
 //	@ID				listAssignableUsers
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak

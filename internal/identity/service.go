@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -939,20 +941,13 @@ func (s *service) ListUsers(ctx context.Context, p authz.Principal, q string, se
 		}
 		return projectPeople(people, full), nil
 	}
+	if q != "" {
+		people, err := s.searchUsers(ctx, q, full)
+		return projectPeople(people, full), err
+	}
 	people, err := s.dir.ListUsers(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if q != "" {
-		if full {
-			people, err = s.mergeUserSearch(ctx, people, q)
-		} else {
-			people, err = s.overlayShadow(ctx, people)
-			if err == nil {
-				people = safePeopleSearch(people, q)
-			}
-		}
-		return projectPeople(people, full), err
 	}
 	if !full {
 		people, err = s.overlayShadow(ctx, people)
@@ -1030,16 +1025,6 @@ func projectPeople(people []Person, full bool) []Person {
 			}
 		}
 		out = append(out, activePerson(person))
-	}
-	return out
-}
-
-func safePeopleSearch(people []Person, query string) []Person {
-	out := make([]Person, 0, len(people))
-	for _, person := range people {
-		if safePersonMatches(person, query) {
-			out = append(out, person)
-		}
 	}
 	return out
 }
@@ -1885,40 +1870,65 @@ func (s *service) overlayShadow(ctx context.Context, people []Person) ([]Person,
 	return out, nil
 }
 
-func (s *service) mergeUserSearch(ctx context.Context, people []Person, q string) ([]Person, error) {
-	people, err := s.overlayShadow(ctx, people)
+// userSearchKeycloakLimit is how many people a people search takes from
+// Keycloak's search.
+const userSearchKeycloakLimit = 500
+
+// searchUsers answers GET /v1/users?q=: the people core holds a row for from
+// core's own search, and from one Keycloak search those it cannot find: a
+// person core has no row for yet (just signed up, or disabled before core
+// knew them), and one whose row is behind Keycloak's e-mail or username. The
+// realm is never read whole. Keycloak does not fold, so it is asked with a
+// wider pattern (keycloakFoldedInfix) and its people are matched here; past
+// its first userSearchKeycloakLimit a person without a row is found by a
+// longer query. Core's names, and Keycloak's e-mail and username, are the
+// ones answered. Not full (a caller without ReadFull): matched by the e-mail
+// and the names alone, the fields such a caller sees. People who are erased
+// or being erased are left out. A failed read is an error, never a shorter
+// list.
+func (s *service) searchUsers(ctx context.Context, q string, full bool) ([]Person, error) {
+	rows, err := s.users.Search(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Person, 0)
-	seen := map[uuid.UUID]int{}
-	for _, person := range people {
-		if !personMatches(person, q) {
-			continue
-		}
-		seen[person.ID] = len(out)
-		out = append(out, person)
-	}
-	found, err := s.users.Search(ctx, q)
+	found, err := s.dir.SearchUsers(ctx, keycloakFoldedInfix(q), userSearchKeycloakLimit)
 	if err != nil {
 		return nil, err
 	}
-	for _, u := range found {
-		person := personFromUser(u)
-		if i, ok := seen[u.ID]; ok {
-			out[i].FirstName = person.FirstName
-			out[i].LastName = person.LastName
-			if person.SchoolEmail != "" {
-				out[i].SchoolEmail = person.SchoolEmail
-			}
-			if person.SkyNumber != "" {
-				out[i].SkyNumber = person.SkyNumber
-			}
-			out[i].ProfilePictureURL, out[i].ProfilePictureSizes = person.ProfilePictureURL, person.ProfilePictureSizes
+	ids := make([]uuid.UUID, 0, len(found))
+	for _, person := range found {
+		ids = append(ids, person.ID)
+	}
+	accounts, err := s.users.Accounts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Person, 0, len(rows))
+	at := make(map[uuid.UUID]int, len(rows))
+	for _, u := range rows {
+		at[u.ID] = len(out)
+		out = append(out, personFromUser(u))
+	}
+	for _, person := range found {
+		account := accounts[person.ID]
+		if person.ID == uuid.Nil || account.Blocked {
 			continue
 		}
-		seen[u.ID] = len(out)
-		out = append(out, person)
+		if i, ok := at[person.ID]; ok {
+			out[i].Email = cmp.Or(person.Email, out[i].Email)
+			out[i].Username = cmp.Or(person.Username, out[i].Username)
+			continue
+		}
+		if account.Stored {
+			person = withProfilePicture(overlayPerson(person, account.User), account.User)
+		}
+		if personMatches(person, q) {
+			at[person.ID] = len(out)
+			out = append(out, person)
+		}
+	}
+	if !full {
+		out = slices.DeleteFunc(out, func(person Person) bool { return !safePersonMatches(person, q) })
 	}
 	return out, nil
 }
@@ -2089,17 +2099,31 @@ func keycloakInfix(q string) string {
 	return "*" + longest + "*"
 }
 
-func personMatches(p Person, q string) bool {
-	n := foldSearch(q)
-	for _, f := range []string{
-		p.Email, p.FirstName, p.LastName, p.Username, p.SchoolEmail, p.SkyNumber,
-		strings.TrimSpace(p.FirstName + " " + p.LastName),
-	} {
-		if strings.Contains(foldSearch(f), n) {
-			return true
+// keycloakFoldedInfix is keycloakInfix for a search that must find a name
+// however its Turkish letters were typed: the word of q with the most
+// letters of one spelling, as user.FoldPattern.
+func keycloakFoldedInfix(q string) string {
+	best, most := "*", 0
+	for _, word := range strings.Fields(q) {
+		pattern := user.FoldPattern(word)
+		if n := utf8.RuneCountInString(strings.ReplaceAll(pattern, "*", "")); n > most {
+			best, most = pattern, n
 		}
 	}
-	return false
+	return best
+}
+
+func personMatches(p Person, q string) bool {
+	n := foldSearch(q)
+	return slices.ContainsFunc(searchedFields(p), func(f string) bool { return strings.Contains(foldSearch(f), n) })
+}
+
+// searchedFields are the fields a caller who reads people whole searches.
+func searchedFields(p Person) []string {
+	return []string{
+		p.Email, p.FirstName, p.LastName, p.Username, p.SchoolEmail, p.SkyNumber,
+		strings.TrimSpace(p.FirstName + " " + p.LastName),
+	}
 }
 
 func personFromUser(u user.User) Person {
