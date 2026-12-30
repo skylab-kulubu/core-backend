@@ -202,7 +202,7 @@ func TestPrivilegedGroupWritesLeaveOneAuditRowEach(t *testing.T) {
 	t.Parallel()
 	f := auditTree()
 	audit := teamaudit.NewMemory()
-	ident := ykIdent()
+	ident := adminIdent()
 	ident.Client = "admin-panel"
 	app := auditedApp(t, ident, f.dir, audit)
 	for i, w := range auditWrites(f) {
@@ -231,7 +231,7 @@ func TestGroupWritesStopWhenTheAuditRecordIsDown(t *testing.T) {
 	f := auditTree()
 	audit := teamaudit.NewMemory()
 	audit.SetUnavailable(true)
-	app := auditedApp(t, ykIdent(), f.dir, audit)
+	app := auditedApp(t, adminIdent(), f.dir, audit)
 	for _, w := range auditWrites(f) {
 		resp, body := auditRequest(t, app, w.method, w.target, w.body)
 		var problem struct {
@@ -363,7 +363,7 @@ func TestUnchangedDirectRolesLeaveNoRow(t *testing.T) {
 			t.Parallel()
 			f := auditTree()
 			audit := teamaudit.NewMemory()
-			app := auditedAppWith(t, ykIdent(), directRoleFaults{f.dir, tc.read, tc.role}, audit, identity.Options{})
+			app := auditedAppWith(t, adminIdent(), directRoleFaults{f.dir, tc.read, tc.role}, audit, identity.Options{})
 			roles := "/v1/users/" + f.service.String() + "/client-roles"
 			for _, call := range [][3]string{
 				{fiber.MethodPost, roles, `{"clientId":"core","role":"events:manage"}`},

@@ -15,7 +15,8 @@ import (
 // accountGuard is the rule every write of another person's account follows
 // (docs/user-accounts.md "Who"): a privileged person's is changed only by
 // someone in the ADMIN root. The person card's writes (UserAccounts), the
-// deletion and the end of every session (service) ask the same one.
+// deletion, the end of every session and the direct roles (service) ask the
+// same one.
 type accountGuard struct {
 	// people reads the person's Groups and roles in effect: Keycloak
 	// itself, not a directory wrapped around it that hides HeldRoleReader.
@@ -44,15 +45,21 @@ func newAccountGuard(people Directory, roots []string, audit teamaudit.Writer, n
 // privileged person's account and a caller outside the ADMIN root, nil when
 // the caller may go on. A read that fails is its error: the write is refused.
 func (g *accountGuard) privilegedRefusal(ctx context.Context, p authz.Principal, id uuid.UUID, action teamaudit.Action) error {
+	return g.recordRefusal(ctx, p, teamaudit.Record{Action: action, TargetUserID: id})
+}
+
+// recordRefusal is privilegedRefusal of the change r records: the denied row
+// says what would have changed.
+func (g *accountGuard) recordRefusal(ctx context.Context, p authz.Principal, r teamaudit.Record) error {
 	if g.callerIsAdmin(p) {
 		return nil
 	}
-	privileged, err := g.privilegedTarget(ctx, id)
+	privileged, err := g.privilegedTarget(ctx, r.TargetUserID)
 	if err != nil {
 		return err
 	}
 	if privileged {
-		g.deny(ctx, p, id, action, AccountPrivilegedTarget)
+		g.denyRecord(ctx, r, AccountPrivilegedTarget)
 		return accountError(403, AccountPrivilegedTarget)
 	}
 	return nil
@@ -142,6 +149,10 @@ func (g *accountGuard) callerIsAdmin(p authz.Principal) bool {
 // deny writes a denied row; a row that cannot be written is logged, the
 // refusal stands.
 func (g *accountGuard) deny(ctx context.Context, p authz.Principal, id uuid.UUID, action teamaudit.Action, code string) {
+	g.denyRecord(ctx, teamaudit.Record{Action: action, TargetUserID: id}, code)
+}
+
+func (g *accountGuard) denyRecord(ctx context.Context, r teamaudit.Record, code string) {
 	actor, ok := teamaudit.ActorFrom(ctx)
 	if !ok || g.audit == nil {
 		return
@@ -150,11 +161,18 @@ func (g *accountGuard) deny(ctx context.Context, p authz.Principal, id uuid.UUID
 	// caller cannot fill the record (kept three years) by repeating it.
 	// A caller with no right at all is one refusal whatever the person:
 	// naming each person would let random ids fill the record anyway.
-	target := id.String()
+	target := r.TargetUserID.String()
 	if code == "forbidden" {
 		target = "*"
 	}
-	key := actor.ID.String() + "|" + target + "|" + string(action) + "|" + code
+	key := actor.ID.String() + "|" + target + "|" + string(r.Action) + "|" + code
+	// A refused role change is the same only for the same role, given or taken.
+	if r.Before != nil {
+		key += "|before|" + strings.Join(r.Before.Roles, ",")
+	}
+	if r.After != nil {
+		key += "|after|" + strings.Join(r.After.Roles, ",")
+	}
 	now := g.now()
 	g.mu.Lock()
 	if last, seen := g.denied[key]; seen && now.Sub(last) < deniedWindow {
@@ -172,7 +190,8 @@ func (g *accountGuard) deny(ctx context.Context, p authz.Principal, id uuid.UUID
 	g.mu.Unlock()
 	actor.Basis = teamaudit.BasisNone
 	actor.ViaGroupID = ""
-	if err := g.audit.Deny(ctx, teamaudit.Record{Actor: actor, Action: action, TargetUserID: id}, code); err != nil {
+	r.Actor = actor
+	if err := g.audit.Deny(ctx, r, code); err != nil {
 		g.logf("user accounts: denied row not written: %v", err)
 	}
 }

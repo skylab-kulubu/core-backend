@@ -27,6 +27,8 @@ type roleRulesEnv struct {
 	t   *testing.T
 	dir *identity.Memory
 	app *fiber.App
+	// as is the caller: YK until a test says otherwise.
+	as *authn.Identity
 }
 
 func newRoleRulesEnv(t *testing.T, options identity.Options) roleRulesEnv {
@@ -56,9 +58,9 @@ func newRoleRulesEnv(t *testing.T, options identity.Options) roleRulesEnv {
 	}
 	svc := identity.NewServiceWithOptions(dir, user.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), options)
 	h := NewIdentityHandler(svc)
-	app := fiber.New()
+	app, as := fiber.New(), ykIdent()
 	app.Use(func(c fiber.Ctx) error {
-		c.Locals(authn.LocalsIdentity, ykIdent())
+		c.Locals(authn.LocalsIdentity, as)
 		return c.Next()
 	})
 	app.Post("/v1/users/:id/client-roles", h.AddUserExtraRole)
@@ -68,7 +70,7 @@ func newRoleRulesEnv(t *testing.T, options identity.Options) roleRulesEnv {
 	app.Patch("/v1/groups/:groupId", h.UpdateGroup)
 	app.Post("/v1/groups/:groupId/members", h.AddMember)
 	app.Delete("/v1/groups/:groupId/members/:userId", h.RemoveMember)
-	return roleRulesEnv{t: t, dir: dir, app: app}
+	return roleRulesEnv{t: t, dir: dir, app: app, as: &as}
 }
 
 type ruleAnswer struct {
@@ -118,9 +120,31 @@ func TestDirectRoleOnAPersonIsRefused(t *testing.T) {
 	if card, _ := e.dir.UserExtraRoles(context.Background(), person); len(card) != 0 {
 		t.Fatalf("the role reached the person: %v", card)
 	}
-	if got := e.send(fiber.MethodPost, "/v1/users/"+service.String()+"/client-roles", role); got.status != fiber.StatusNoContent {
-		t.Fatalf("service account: %d %v", got.status, got.body)
+	// A service account takes one, from ADMIN alone; so is it taken back.
+	give := func() (int, any) {
+		got := e.send(fiber.MethodPost, "/v1/users/"+service.String()+"/client-roles", role)
+		return got.status, got.body["code"]
 	}
+	take := func() (int, any) {
+		got := e.send(fiber.MethodDelete, "/v1/users/"+service.String()+"/client-roles?clientId=forms&role=skyforms:access", "")
+		return got.status, got.body["code"]
+	}
+	if status, code := give(); status != fiber.StatusForbidden || code != identity.AccountServiceAccount {
+		t.Fatalf("YK gives a service account: %d %v", status, code)
+	}
+	*e.as = adminIdent()
+	if status, code := give(); status != fiber.StatusNoContent {
+		t.Fatalf("ADMIN gives a service account: %d %v", status, code)
+	}
+	*e.as = ykIdent()
+	if status, code := take(); status != fiber.StatusForbidden || code != identity.AccountServiceAccount {
+		t.Fatalf("YK takes a service account's: %d %v", status, code)
+	}
+	*e.as = adminIdent()
+	if status, code := take(); status != fiber.StatusNoContent {
+		t.Fatalf("ADMIN takes a service account's: %d %v", status, code)
+	}
+	*e.as = ykIdent()
 	// Taking a direct role off stays allowed (the role cleanup moves them away).
 	if err := e.dir.AddUserExtraRole(context.Background(), person, identity.ClientRole{ClientID: "forms", Role: "skyforms:access"}); err != nil {
 		t.Fatal(err)
