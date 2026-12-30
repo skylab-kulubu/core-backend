@@ -21,10 +21,7 @@ The rules every product follows ([ADR 0062](https://github.com/skylab-kulubu/e-s
 from the aydınlatma text and never a condition of the service; staff never
 tick it for someone else; past guests are not mailed to ask for consent.
 
-**Release:** keep `CONTACT_CONSENT_KEY` unset in production until the
-periodic destruction run ([`retention-sweep.md`](retention-sweep.md)) runs in
-apply mode, so that it deletes unconfirmed and ended grants and ends
-unrenewed ones on time. Without the key nothing is recorded.
+Without the key nothing is recorded.
 
 ## Grants
 
@@ -391,7 +388,7 @@ A service account cannot use these.
 
 | Variable | |
 |---|---|
-| `CONTACT_CONSENT_KEY` | 32 random bytes, unpadded base64url (OpenBao reference). Unset: off. Keep it unset in production until the retention sweep ships. Never rotate: mailed links and proof keys depend on it |
+| `CONTACT_CONSENT_KEY` | 32 random bytes, unpadded base64url (OpenBao reference). Unset: off. Never rotate: mailed links and proof keys depend on it |
 | `PUBLIC_API_ORIGIN` | required with the key: where the links point |
 | `CONTACT_CONSENT_TEXT_URL` | required with the key: the published Açık Rıza Metni the confirm page links: `https://yildizskylab.com/acik-riza-metni.pdf`. The key is not set before that address answers 200 |
 | `CONTACT_CONSENT_NOTICE_URL` | the KVKK aydınlatma metni the pages link; unset: `https://yildizskylab.com/kvkk-metni.pdf` (the published one) |

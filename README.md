@@ -282,9 +282,9 @@ most:
   There are no `/internal` routes; the one route the edge hides is `GET /v1/metrics` (Prometheus text), which core
   itself also refuses to requests that came through the edge or from outside its own container (only 127.0.0.1
   and ::1 are answered).
-- **Reference:** there is no OpenAPI file in this repository yet. A shared API reference page (Scalar) at the root
-  of `api.yildizskylab.com` is being prepared and is not live yet. Until then each area's document under
-  [`docs/`](docs) is the contract.
+- **Reference:** the OpenAPI document is [`internal/openapi/openapi.json`](internal/openapi/openapi.json); a running
+  core serves it at `/v1/openapi.json`. The shared API reference page is the root of `https://api.yildizskylab.com`.
+  The rules behind the routes are in each area's document under [`docs/`](docs).
 
 | Area | Routes (prefix) | Documents |
 |---|---|---|

@@ -169,13 +169,12 @@ with the e-mail as a Mail attachment, to a member and a guest alike:
 - **Keeping:** core keeps no PDF; SkyNotify keeps the file only until the
   mail's outcome is written (its README, "Posta eki").
 
-Turning it on: SkyNotify with attachment support in production (#136, the
-23 November 2026 release), Gotenberg reachable (`GOTENBERG_URL`), then
+Turning it on: a SkyNotify that takes attachments and a reachable Gotenberg
+(`GOTENBERG_URL`), then
 `TICKET_PDF_ATTACHMENT=on` in core's environment (Dokploy, not a secret)
 and a redeploy. The startup line then ends `…, PDF attachment on` (`…, PDF
 attachment off` while it is off; `TICKET_PDF_ATTACHMENT is on but there is
-no Gotenberg` without a renderer). The first week after, look at the bounce
-count of the ticket mail ([ADR 0073](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0073-skymail-reads-bounces-from-its-own-sender-mailboxes-and-one-permanent-failure-suppresses.md) report).
+no Gotenberg` without a renderer).
 
 Rollback: `TICKET_PDF_ATTACHMENT=off` (or unset) and a redeploy: the mail
 goes without the file, as before. Nothing is stored, nothing to migrate; the

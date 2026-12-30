@@ -83,9 +83,8 @@ QR already has, so sky-app's Session QR scanner reads it as that Session
 guest page lives in skylab-site at `/kapi/{sessionId}?dq=…` (no sign-in,
 skylab-site#40). `DOOR_QR_GUEST_URL`:
 
-- sandbox: `https://sandbox.yildizskylab.com/kapi/{sessionId}` (set);
-- production: `https://yildizskylab.com/kapi/{sessionId}`, set after the
-  skylab-site production release that ships the page (unset until then).
+- sandbox: `https://sandbox.yildizskylab.com/kapi/{sessionId}`;
+- production: `https://yildizskylab.com/kapi/{sessionId}`.
 
 ### `POST /v1/sessions/{sessionId}/check-in/guest`
 
@@ -112,13 +111,9 @@ sky-app):
   member's is 404 without `registrationUrl` (the member was not looked
   for, so "register" could be wrong).
 
-Accepted risks (the guest path's own): someone
-in the room, holding a fresh token, can type another person's school or
-account e-mail and check them in; and 201/409 against 404 tells them whether
-that address holds a Ticket of this Event. The token proves presence; the
-route's failure budgets (see [Failure budgets](#failure-budgets)) bound the
-guessing. A key is 128 bits of random, so guessing one is not the risk; an
-e-mail is, and it is bounded as a guest's is.
+The token proves presence. The route's failure budgets (see
+[Failure budgets](#failure-budgets)) bound the guessing of e-mails; a key is
+128 bits of random.
 
 | Status | `code` | Meaning |
 |---|---|---|
@@ -357,15 +352,9 @@ Requests refused by a failure budget (429) do not reach the counters.
 
 ## Rollout
 
-1. This change, `open`: nothing changes for any caller (Session window aside;
-   nobody calls the route).
-2. `GUEST_SELF_CHECKIN_MODE=qr` right after the release: nobody calls the
-   route, so nothing breaks, and guests cannot check themselves in until the
-   door screens exist, which is already the case in practice. Production
-   has run `qr` since 2026-10-04.
-3. The door screen ships (core-frontend#20; sky-app staff scanner) and the
-   guest page (skylab-site#40, `/kapi/{sessionId}`, no sign-in); then
-   `DOOR_QR_GUEST_URL` (values above).
+Guests need the door screen (the rotating QR) and the guest page
+(`/kapi/{sessionId}`, no sign-in) with `DOOR_QR_GUEST_URL` (values above)
+before `GUEST_SELF_CHECKIN_MODE=qr`: without them no guest can check in.
 
 Rollback: `GUEST_SELF_CHECKIN_MODE=open`.
 
@@ -383,11 +372,9 @@ Rollback: `GUEST_SELF_CHECKIN_MODE=open`.
 
 Rollback: `SESSION_QR_MODE=open`.
 
-Members on `/kapi` by account e-mail or ticket key and `registrationUrl` on
-a 404 came later, and so did the Venue entry a check-in writes
-([venue-entry.md](venue-entry.md)). The page (skylab-site) sends
-`ticketKey` and shows `registrationUrl` in its own release; until then
-members already check in there with their account e-mail.
+Members check in on `/kapi` too, by account e-mail or ticket key; the page
+(skylab-site) sends `ticketKey` and shows the `registrationUrl` of a 404. A
+check-in also writes the Venue entry ([venue-entry.md](venue-entry.md)).
 
 ## Compared with common practice
 
