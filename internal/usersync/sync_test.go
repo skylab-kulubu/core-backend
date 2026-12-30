@@ -48,6 +48,8 @@ type fakeRows struct {
 	next     int
 	ensures  int
 	ensureFn func(id uuid.UUID) error
+	// fresh rows were written since the pass began to read Keycloak.
+	fresh map[uuid.UUID]bool
 	// afterTry runs as a try returns.
 	afterTry func()
 }
@@ -80,22 +82,25 @@ func (r *fakeRows) States(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]Sta
 	return out, nil
 }
 
-func (r *fakeRows) FillMissing(_ context.Context, id uuid.UUID, email, first, last string) (bool, error) {
+func (r *fakeRows) Now(context.Context) (time.Time, error) { return time.Now(), nil }
+
+func (r *fakeRows) Follow(_ context.Context, id uuid.UUID, p Profile, _ time.Time) (Profile, bool, error) {
 	got, ok := r.rows[id]
 	if !ok || !got.Active {
-		return false, nil
+		return Profile{}, false, nil
 	}
 	wrote := false
-	fill := func(dst *string, v string) {
-		if *dst == "" && v != "" {
+	follow := func(dst *string, v string) {
+		if v != "" && *dst != v && (*dst == "" || !r.fresh[id]) {
 			*dst = v
 			wrote = true
 		}
 	}
-	fill(&got.Email, email)
-	fill(&got.FirstName, first)
-	fill(&got.LastName, last)
-	return wrote, nil
+	follow(&got.Email, p.Email)
+	follow(&got.FirstName, p.FirstName)
+	follow(&got.LastName, p.LastName)
+	follow(&got.SchoolEmail, p.SchoolEmail)
+	return got.profile(), wrote, nil
 }
 
 func (r *fakeRows) TryWelcome(_ context.Context, id uuid.UUID) (user.User, WelcomeTry, bool, error) {
@@ -149,14 +154,14 @@ func (r *fakeRows) Ensure(_ context.Context, id uuid.UUID, p user.Profile) (user
 	got, ok := r.rows[id]
 	created := !ok
 	if !ok {
-		got = &row{State: State{Email: p.Email, FirstName: p.FirstName, LastName: p.LastName, Active: true}, username: p.Username}
+		got = &row{State: State{Email: p.Email, FirstName: p.FirstName, LastName: p.LastName, SchoolEmail: p.SchoolEmail, Active: true}, username: p.Username}
 		r.rows[id] = got
 	}
 	if got.SkyNumber == "" {
 		r.next++
 		got.SkyNumber = fmt.Sprintf("SKY-%07d", r.next)
 	}
-	return user.User{ID: id, Email: got.Email, FirstName: got.FirstName, LastName: got.LastName, SkyNumber: got.SkyNumber}, created, nil
+	return user.User{ID: id, Email: got.Email, FirstName: got.FirstName, LastName: got.LastName, SchoolEmail: got.SchoolEmail, SkyNumber: got.SkyNumber}, created, nil
 }
 
 type fakeMailer struct {
@@ -248,13 +253,13 @@ func TestPassWelcomesUnmarkedRowsOnce(t *testing.T) {
 }
 
 // A row a first request opened without an e-mail (Account Center's token
-// carries none) gets the address and names from Keycloak, never over a
-// value, and then its Welcome mail.
+// carries none) gets the address and names from Keycloak, and then its
+// Welcome mail.
 func TestPassFillsBlanksThenWelcomes(t *testing.T) {
 	t.Parallel()
 	p := person(at(cutoff.Add(time.Hour)))
 	rows := newFakeRows()
-	rows.rows[p.ID] = &row{State: State{LastName: "Byron", SkyNumber: "SKY-0000007", Active: true}}
+	rows.rows[p.ID] = &row{State: State{SkyNumber: "SKY-0000007", Active: true}}
 	mailer := &fakeMailer{}
 
 	report, err := worker(&fakeDir{people: []identity.Person{p}}, rows, mailer).Pass(context.Background())
@@ -262,7 +267,7 @@ func TestPassFillsBlanksThenWelcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := rows.rows[p.ID]
-	if report.Filled != 1 || got.Email != p.Email || got.FirstName != "Ada" || got.LastName != "Byron" {
+	if report.Filled != 1 || got.Email != p.Email || got.FirstName != "Ada" || got.LastName != "Lovelace" {
 		t.Fatalf("report %+v row %+v", report, got.State)
 	}
 	if len(mailer.sent) != 1 || mailer.sent[0].Email != p.Email {

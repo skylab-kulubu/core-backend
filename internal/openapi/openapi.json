@@ -72755,7 +72755,7 @@
                 ]
             },
             "patch": {
-                "description": "Yalnız verilen alanları yazar; verilmeyen alan kalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. Yanıt GET /users/me ile aynı.",
+                "description": "Yalnız verilen alanları yazar; verilmeyen alan kalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. Ad ve soyadın sahibi Keycloak'tır: yalnız burada yazılan ad birkaç dakika içinde Keycloak'takine döner, ad Hesap Merkezi'nden değişir. Yanıt GET /users/me ile aynı.",
                 "operationId": "updateMe",
                 "requestBody": {
                     "content": {
@@ -72842,7 +72842,7 @@
                 ]
             },
             "put": {
-                "description": "Profil alanlarının hepsini yazar: verilmeyen alan boşalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. E-posta, kullanıcı adı ve telefon burada değişmez. Yanıt GET /users/me ile aynı.",
+                "description": "Profil alanlarının hepsini yazar: verilmeyen alan boşalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. E-posta, kullanıcı adı ve telefon burada değişmez. Ad ve soyadın sahibi Keycloak'tır: yalnız burada yazılan ad birkaç dakika içinde Keycloak'takine döner, ad Hesap Merkezi'nden değişir. Yanıt GET /users/me ile aynı.",
                 "operationId": "replaceMe",
                 "requestBody": {
                     "content": {
