@@ -1,0 +1,11 @@
+-- Finds a guest's Tickets by e-mail whatever its case, in every Event
+-- (ticket.ListByGuestEmail). tickets_guest_event_idx holds the address as it
+-- was typed, so it cannot. A member's Ticket has no guest address and is left
+-- out, so writing one costs nothing here.
+--
+-- CREATE INDEX CONCURRENTLY: building it holds up no read or write. It cannot
+-- run in a transaction, so this file is that one statement; the migration
+-- tool drops an invalid index a stopped build left before it runs this again
+-- (migrate.concurrentIndexes).
+-- squawk-ignore require-lock-timeout -- a concurrent build runs outside a transaction, alone in its file, and holds up no read or write
+CREATE INDEX CONCURRENTLY IF NOT EXISTS tickets_guest_email_idx ON tickets (lower(guest_email)) WHERE guest_email <> '';

@@ -522,8 +522,11 @@ func (s *PostgresStore) GetByOwnerEvent(ctx context.Context, ownerID, eventID uu
 	return t, nil
 }
 
+// ListByGuestEmail is the guest Tickets of email in every Event. Only a guest's
+// Ticket has an address: the condition says so, so that the query reads
+// tickets_guest_email_idx, which leaves the others out.
 func (s *PostgresStore) ListByGuestEmail(ctx context.Context, email string) ([]Ticket, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+ticketCols+` FROM tickets WHERE lower(guest_email) = lower($1) ORDER BY created_at`, email)
+	rows, err := s.pool.Query(ctx, `SELECT `+ticketCols+` FROM tickets WHERE guest_email <> '' AND lower(guest_email) = lower($1) ORDER BY created_at`, email)
 	if err != nil {
 		return nil, err
 	}
