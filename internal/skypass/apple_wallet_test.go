@@ -125,12 +125,10 @@ func TestAppleWalletPassShowsNameAndNumberAndASignedCode(t *testing.T) {
 	}
 
 	// Asked again after a new name: the same pass and code, the new name.
-	row, err := f.users.Get(ctx, uuid.MustParse(ada.ID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	row.FirstName = "Augusta"
-	if _, err := f.users.UpdateProfile(ctx, row); err != nil {
+	if _, err := f.users.UpdateProfile(ctx, uuid.MustParse(ada.ID), func(u *user.User) error {
+		u.FirstName = "Augusta"
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	again, _ := f.appleFace(ada)

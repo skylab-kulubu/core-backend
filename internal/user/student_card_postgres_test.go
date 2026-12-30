@@ -34,7 +34,7 @@ func TestPostgresProfileWriteDoesNotRestoreARemovedCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale.Linkedin = "https://www.linkedin.com/in/ada"
-	got, err := store.UpdateProfile(ctx, stale)
+	got, err := store.UpdateProfile(ctx, id, func(u *user.User) error { *u = stale; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

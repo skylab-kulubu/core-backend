@@ -12,6 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestServiceResultPublication(t *testing.T) {
@@ -486,12 +487,10 @@ func runResultNameCorrection(t *testing.T, f fixture) {
 	f.publish(t, c.ID, "")
 	rename := func(owner *uuid.UUID, first, last string) {
 		t.Helper()
-		u, err := f.users.Get(ctx, *owner)
-		if err != nil {
-			t.Fatal(err)
-		}
-		u.FirstName, u.LastName = first, last
-		if _, err := f.users.UpdateProfile(ctx, u); err != nil {
+		if _, err := f.users.UpdateProfile(ctx, *owner, func(u *user.User) error {
+			u.FirstName, u.LastName = first, last
+			return nil
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}

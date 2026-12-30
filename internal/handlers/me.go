@@ -127,7 +127,7 @@ func (h *MeHandler) identityID(c fiber.Ctx) (user.User, error) {
 // PutMe answers PUT /v1/users/me: every profile field, as given.
 //
 //	@Summary		Kendi profilimi yaz
-//	@Description	Profil alanlarının hepsini yazar: verilmeyen alan boşalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. E-posta, kullanıcı adı ve telefon burada değişmez. Yanıt GET /users/me ile aynı.
+//	@Description	Profil alanlarının hepsini yazar: verilmeyen alan boşalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. E-posta, kullanıcı adı ve telefon burada değişmez. Ad ve soyadın sahibi Keycloak'tır: yalnız burada yazılan ad birkaç dakika içinde Keycloak'takine döner, ad Hesap Merkezi'nden değişir. Yanıt GET /users/me ile aynı.
 //	@ID				replaceMe
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -167,7 +167,7 @@ func (h *MeHandler) PutMe(c fiber.Ctx) error {
 // PatchMe answers PATCH /v1/users/me: the profile fields given.
 //
 //	@Summary		Kendi profilimi güncelle
-//	@Description	Yalnız verilen alanları yazar; verilmeyen alan kalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. Yanıt GET /users/me ile aynı.
+//	@Description	Yalnız verilen alanları yazar; verilmeyen alan kalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. Ad ve soyadın sahibi Keycloak'tır: yalnız burada yazılan ad birkaç dakika içinde Keycloak'takine döner, ad Hesap Merkezi'nden değişir. Yanıt GET /users/me ile aynı.
 //	@ID				updateMe
 //	@Tags			Hesabım
 //	@Security		keycloak

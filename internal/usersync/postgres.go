@@ -67,7 +67,7 @@ func (p *Postgres) States(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]S
 		return out, nil
 	}
 	rows, err := p.pool.Query(ctx, `
-		SELECT id, email, first_name, last_name, sky_number, account_state = 'active', welcome_sent_at IS NOT NULL
+		SELECT id, email, first_name, last_name, school_email, sky_number, account_state = 'active', welcome_sent_at IS NOT NULL
 		  FROM users
 		 WHERE id = ANY($1)`, ids)
 	if err != nil {
@@ -77,7 +77,7 @@ func (p *Postgres) States(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]S
 	for rows.Next() {
 		var id uuid.UUID
 		var st State
-		if err := rows.Scan(&id, &st.Email, &st.FirstName, &st.LastName, &st.SkyNumber, &st.Active, &st.Welcomed); err != nil {
+		if err := rows.Scan(&id, &st.Email, &st.FirstName, &st.LastName, &st.SchoolEmail, &st.SkyNumber, &st.Active, &st.Welcomed); err != nil {
 			return nil, err
 		}
 		out[id] = st
@@ -85,21 +85,38 @@ func (p *Postgres) States(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]S
 	return out, rows.Err()
 }
 
-func (p *Postgres) FillMissing(ctx context.Context, id uuid.UUID, email, firstName, lastName string) (bool, error) {
-	tag, err := p.pool.Exec(ctx, `
+func (p *Postgres) Now(ctx context.Context) (time.Time, error) {
+	var now time.Time
+	err := p.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now)
+	return now, err
+}
+
+// Follow decides each column under the row's lock: a deletion or a profile
+// write it waited for is seen by the WHERE clause.
+func (p *Postgres) Follow(ctx context.Context, id uuid.UUID, in Profile, readAt time.Time) (Profile, bool, error) {
+	var out Profile
+	err := p.pool.QueryRow(ctx, `
 		UPDATE users SET
-			email = CASE WHEN email = '' THEN $2 ELSE email END,
-			first_name = CASE WHEN first_name = '' THEN $3 ELSE first_name END,
-			last_name = CASE WHEN last_name = '' THEN $4 ELSE last_name END,
+			email = CASE WHEN $2 <> '' AND (email = '' OR updated_at < $6) THEN $2 ELSE email END,
+			first_name = CASE WHEN $3 <> '' AND (first_name = '' OR updated_at < $6) THEN $3 ELSE first_name END,
+			last_name = CASE WHEN $4 <> '' AND (last_name = '' OR updated_at < $6) THEN $4 ELSE last_name END,
+			school_email = CASE WHEN $5 <> '' AND (school_email = '' OR updated_at < $6) THEN $5 ELSE school_email END,
 			updated_at = now()
 		 WHERE id = $1
 		   AND account_state = 'active'
-		   AND ((email = '' AND $2 <> '') OR (first_name = '' AND $3 <> '') OR (last_name = '' AND $4 <> ''))`,
-		id, email, firstName, lastName)
-	if err != nil {
-		return false, err
+		   AND (($2 <> '' AND email <> $2 AND (email = '' OR updated_at < $6))
+		     OR ($3 <> '' AND first_name <> $3 AND (first_name = '' OR updated_at < $6))
+		     OR ($4 <> '' AND last_name <> $4 AND (last_name = '' OR updated_at < $6))
+		     OR ($5 <> '' AND school_email <> $5 AND (school_email = '' OR updated_at < $6)))
+		RETURNING email, first_name, last_name, school_email`,
+		id, in.Email, in.FirstName, in.LastName, in.SchoolEmail, readAt).Scan(&out.Email, &out.FirstName, &out.LastName, &out.SchoolEmail)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Profile{}, false, nil
 	}
-	return tag.RowsAffected() == 1, nil
+	if err != nil {
+		return Profile{}, false, err
+	}
+	return out, true, nil
 }
 
 // TryWelcome notes the first try in one statement: the row is locked, its

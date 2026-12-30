@@ -627,10 +627,10 @@ func (k *Keycloak) RemoveMember(ctx context.Context, groupID string, userID uuid
 	return mapKCErr(k.gc.DeleteUserFromGroup(ctx, token, k.realm, userID.String(), *g.ID))
 }
 
-// UsersPage reads one page of the realm's accounts, Keycloak's brief form
-// (no attributes), from first for at most max. Each Person carries Enabled,
-// ServiceAccount and CreatedAt as Keycloak gives them; a row that is not a
-// user (no id) is left out. A page shorter than max is the last. The user
+// UsersPage reads one page of the realm's accounts, Keycloak's full form
+// (the School e-mail is an attribute), from first for at most max. Each
+// Person carries SchoolEmail, Enabled, ServiceAccount and CreatedAt as
+// Keycloak gives them; a row that is not a user (no id) is left out. A page shorter than max is the last. The user
 // sync (docs/user-sync.md) pages through the realm with it.
 func (k *Keycloak) UsersPage(ctx context.Context, first, max int) ([]Person, error) {
 	if first < 0 || max <= 0 {
@@ -641,7 +641,7 @@ func (k *Keycloak) UsersPage(ctx context.Context, first, max int) ([]Person, err
 		return nil, err
 	}
 	u := k.adminBase + "/admin/realms/" + url.PathEscape(k.realm) + "/users?first=" + strconv.Itoa(first) +
-		"&max=" + strconv.Itoa(max) + "&briefRepresentation=true"
+		"&max=" + strconv.Itoa(max) + "&briefRepresentation=false"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -669,6 +669,7 @@ func (k *Keycloak) UsersPage(ctx context.Context, first, max int) ([]Person, err
 		if err != nil {
 			continue
 		}
+		p.SchoolEmail = firstAttrs(row.Attributes)[schoolEmailAttribute]
 		out = append(out, p)
 	}
 	return out, nil

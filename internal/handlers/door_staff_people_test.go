@@ -31,8 +31,10 @@ func TestDoorStaffRoute(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.users.UpdateProfile(t.Context(), user.User{ID: draftDoor.ID, FirstName: "Elif", LastName: "Kaya",
-		ProfilePictureURL: "profiles/elif.webp"}); err != nil {
+	if _, err := e.users.UpdateProfile(t.Context(), draftDoor.ID, func(u *user.User) error {
+		u.ProfilePictureURL = "profiles/elif.webp"
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	h := NewTicketHandler(ticket.NewService(e.tickets, e.events, authz.NewAuthorizer(authz.DefaultPolicy()), e.users)).

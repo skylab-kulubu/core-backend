@@ -20,9 +20,7 @@ type Service interface {
 	// ClearProfilePicture unlinks the person's own profile picture and reports
 	// which media was linked so the caller can release it. A profile without a
 	// picture is left untouched and reports nil, so repeating the call is safe.
-	// The store enforces the active-account rule on the write like every other
-	// self-write; the service only repeats it so the early no-op path refuses a
-	// blocked account too.
+	// The store refuses an account that is not active before either.
 	ClearProfilePicture(ctx context.Context, id uuid.UUID) (*uuid.UUID, error)
 }
 
@@ -144,83 +142,73 @@ func (s *service) Replace(ctx context.Context, id uuid.UUID, in ProfileUpdate) (
 	if in.LastName == "" {
 		return User{}, &InvalidError{Field: "lastName"}
 	}
-	existing, err := s.store.Get(ctx, id)
-	if err != nil {
-		return User{}, err
-	}
-	editable, err := ytuEdit(existing, &in.University, &in.Faculty, &in.Department)
-	if err != nil {
-		return User{}, err
-	}
-	existing.FirstName = in.FirstName
-	existing.LastName = in.LastName
-	existing.Linkedin = in.Linkedin
-	if editable {
-		existing.University = in.University
-		existing.Faculty = in.Faculty
-		existing.Department = in.Department
-	}
-	return s.store.UpdateProfile(ctx, existing)
+	return s.store.UpdateProfile(ctx, id, func(u *User) error {
+		editable, err := ytuEdit(*u, &in.University, &in.Faculty, &in.Department)
+		if err != nil {
+			return err
+		}
+		u.FirstName = in.FirstName
+		u.LastName = in.LastName
+		u.Linkedin = in.Linkedin
+		if editable {
+			u.University = in.University
+			u.Faculty = in.Faculty
+			u.Department = in.Department
+		}
+		return nil
+	})
 }
 
 func (s *service) Patch(ctx context.Context, id uuid.UUID, in ProfilePatch) (User, error) {
-	existing, err := s.store.Get(ctx, id)
-	if err != nil {
-		return User{}, err
-	}
-	if in.FirstName != nil {
-		existing.FirstName = *in.FirstName
-	}
-	if in.LastName != nil {
-		existing.LastName = *in.LastName
-	}
-	editable, err := ytuEdit(existing, in.University, in.Faculty, in.Department)
-	if err != nil {
-		return User{}, err
-	}
-	if in.Linkedin != nil {
-		existing.Linkedin = *in.Linkedin
-	}
-	if editable && in.University != nil {
-		existing.University = *in.University
-	}
-	if editable && in.Faculty != nil {
-		existing.Faculty = *in.Faculty
-	}
-	if editable && in.Department != nil {
-		existing.Department = *in.Department
-	}
-	if in.Phone != nil {
-		existing.Phone = *in.Phone
-	}
-	return s.store.UpdateProfile(ctx, existing)
+	return s.store.UpdateProfile(ctx, id, func(u *User) error {
+		editable, err := ytuEdit(*u, in.University, in.Faculty, in.Department)
+		if err != nil {
+			return err
+		}
+		set := func(field *string, value *string) {
+			if value != nil {
+				*field = *value
+			}
+		}
+		set(&u.FirstName, in.FirstName)
+		set(&u.LastName, in.LastName)
+		set(&u.Linkedin, in.Linkedin)
+		if editable {
+			set(&u.University, in.University)
+			set(&u.Faculty, in.Faculty)
+			set(&u.Department, in.Department)
+		}
+		set(&u.Phone, in.Phone)
+		return nil
+	})
 }
 
 func (s *service) SetProfilePicture(ctx context.Context, id uuid.UUID, mediaID uuid.UUID, key string) (User, error) {
-	existing, err := s.store.Get(ctx, id)
-	if err != nil {
-		return User{}, err
-	}
-	existing.ProfilePictureID = &mediaID
-	existing.ProfilePictureURL = key
-	return s.store.UpdateProfile(ctx, existing)
+	return s.store.UpdateProfile(ctx, id, func(u *User) error {
+		u.ProfilePictureID = &mediaID
+		u.ProfilePictureURL = key
+		return nil
+	})
 }
 
+// errNoPicture ends ClearProfilePicture's write of a profile that has none.
+var errNoPicture = errors.New("user profile has no picture")
+
 func (s *service) ClearProfilePicture(ctx context.Context, id uuid.UUID) (*uuid.UUID, error) {
-	existing, err := s.store.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if existing.AccountState != AccountActive {
-		return nil, ErrAccountBlocked
-	}
-	if existing.ProfilePictureID == nil && existing.ProfilePictureURL == "" {
+	var released *uuid.UUID
+	_, err := s.store.UpdateProfile(ctx, id, func(u *User) error {
+		if u.ProfilePictureID == nil && u.ProfilePictureURL == "" {
+			return errNoPicture
+		}
+		released = u.ProfilePictureID
+		u.ProfilePictureID = nil
+		u.ProfilePictureURL = ""
+		return nil
+	})
+	if errors.Is(err, errNoPicture) {
 		return nil, nil
 	}
-	released := existing.ProfilePictureID
-	existing.ProfilePictureID = nil
-	existing.ProfilePictureURL = ""
-	if _, err := s.store.UpdateProfile(ctx, existing); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	return released, nil

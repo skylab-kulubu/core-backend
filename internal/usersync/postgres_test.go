@@ -34,8 +34,8 @@ func (m *sentMail) Welcome(_ context.Context, key string, u user.User) mail.Welc
 	return mail.WelcomeSent
 }
 
-// On PostgreSQL: the pass opens the missing row with a Sky number, fills a
-// row's blanks without overwriting, and marks each mail it sends once.
+// On PostgreSQL: the pass opens the missing row with a Sky number, brings a
+// row to what Keycloak has, and marks each mail it sends once.
 func TestPostgresPass(t *testing.T) {
 	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
@@ -46,7 +46,7 @@ func TestPostgresPass(t *testing.T) {
 
 	missing := identity.Person{ID: uuid.New(), Email: "new@example.com", FirstName: "Ada", LastName: "Lovelace", Username: "ada.lovelace", Enabled: true, CreatedAt: &created}
 	blank := identity.Person{ID: uuid.New(), Email: "blank@example.com", FirstName: "Grace", LastName: "Hopper", Enabled: true, CreatedAt: &created}
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, last_name, sky_number) VALUES ($1, 'Kept', 'SKY-0000900')`, blank.ID); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, last_name, sky_number) VALUES ($1, 'Old', 'SKY-0000900')`, blank.ID); err != nil {
 		t.Fatal(err)
 	}
 	mailer := &sentMail{}
@@ -62,7 +62,7 @@ func TestPostgresPass(t *testing.T) {
 		t.Fatalf("opened row %+v %v", got, err)
 	}
 	got, err = store.Get(ctx, blank.ID)
-	if err != nil || got.Email != "blank@example.com" || got.FirstName != "Grace" || got.LastName != "Kept" || got.SkyNumber != "SKY-0000900" {
+	if err != nil || got.Email != "blank@example.com" || got.FirstName != "Grace" || got.LastName != "Hopper" || got.SkyNumber != "SKY-0000900" {
 		t.Fatalf("filled row %+v %v", got, err)
 	}
 	if len(mailer.sent) != 2 {
@@ -167,11 +167,8 @@ func TestPostgresWelcomeTryAndMark(t *testing.T) {
 	if err != nil || len(states) != 3 || states[pending].Active || !states[noEmail].Active {
 		t.Fatalf("states %+v %v", states, err)
 	}
-	if filled, err := rows.FillMissing(ctx, pending, "", "", "Late"); filled || err != nil {
-		t.Fatalf("a row being erased was filled: %v %v", filled, err)
-	}
-	if filled, err := rows.FillMissing(ctx, id, "other@example.com", "Other", ""); filled || err != nil {
-		t.Fatalf("nothing blank to fill: %v %v", filled, err)
+	if _, wrote, err := rows.Follow(ctx, pending, usersync.Profile{LastName: "Late"}, time.Now().Add(time.Hour)); wrote || err != nil {
+		t.Fatalf("a row being erased was written: %v %v", wrote, err)
 	}
 }
 
