@@ -172,7 +172,8 @@ passed on lets its reader cancel too, which an operator can take back
   archived Event's; `410 ticket_page_closed` once the page has closed.
 - Then the holder's: **`409 ticket_cancel_closed`** once the Event has
   started (an active Ticket; a waitlisted one until the end), or on a
-  cancelled Event; **`409 ticket_checked_in`** for a Ticket with a check-in;
+  cancelled Event; **`409 ticket_checked_in`** for a Ticket that attended (a
+  check-in, or a Venue entry on an Event with no live Session);
   **`409 ticket_in_competition`** for a Competition's Entrant.
 - `cancelledBy: holder`. The holder is told "Biletin iptal edildi" while
   `TICKET_STATUS_MAIL` is on ([ticket-status-mail.md](ticket-status-mail.md)).

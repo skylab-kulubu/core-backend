@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
 // The feedback mail (docs/event-feedback.md): which targets are
@@ -36,6 +37,9 @@ var (
 	// ErrNotSendable refuses "Şimdi gönder" on a draft, a cancelled or an
 	// archived target.
 	ErrNotSendable = errors.New("feedback: not sendable")
+	// ErrNobodyCame refuses "Şimdi gönder" on a target nobody has attended
+	// (yet): it does not count as sent and may be sent later.
+	ErrNobodyCame = errors.New("feedback: nobody came")
 )
 
 // Target is an Event (SessionID nil) or one of its Sessions.
@@ -104,10 +108,12 @@ const sessionEndsSQL = `COALESCE(s.end_time, d.end_date, ` + eventEndsSQL + `)`
 // Plan queues the mails of the targets that are due at now (ended at least
 // SendDelay ago, within AutoWindow, with a form and the box on, the Event
 // published and current, a Session not cancelled, not sent yet). Each
-// target is recorded as sent, once; each Ticket that checked in to it gets
-// it in their mail of its EventDay, which goes SendDelay after the last
-// Session they checked in to that day ends. One replica plans at a
-// time; another one skips. Answers how many targets it queued.
+// target is recorded as sent, once; each Ticket that attended it (audience)
+// gets it in their mail of its EventDay, which goes SendDelay after the last
+// Session they checked in to that day ends. A target nobody attended is not
+// recorded: a later pass within AutoWindow, or "Şimdi gönder", still sends
+// it. One replica plans at a time; another one skips. Answers how many
+// targets it queued.
 func (s *PostgresStore) Plan(ctx context.Context, now time.Time) (int, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -152,6 +158,13 @@ func (s *PostgresStore) Plan(ctx context.Context, now time.Time) (int, error) {
 		if !ok {
 			continue
 		}
+		tickets, err := audience(ctx, tx, t.Target)
+		if err != nil {
+			return 0, err
+		}
+		if len(tickets) == 0 {
+			continue
+		}
 		taken, err := takeTarget(ctx, tx, t.Target, formID, "auto")
 		if err != nil {
 			return 0, err
@@ -159,7 +172,7 @@ func (s *PostgresStore) Plan(ctx context.Context, now time.Time) (int, error) {
 		if !taken {
 			continue
 		}
-		if err := queueAuto(ctx, tx, t, now); err != nil {
+		if err := queueAuto(ctx, tx, t, tickets, now); err != nil {
 			return 0, err
 		}
 		queued++
@@ -175,14 +188,39 @@ func takeTarget(ctx context.Context, tx pgx.Tx, t Target, formID uuid.UUID, trig
 	return tag.RowsAffected() == 1, err
 }
 
-// audienceSQL are the target's Tickets that checked in: to the Session, or
-// to any Session of the Event ($2 NULL). Guests too.
+// retakeTarget records the target as sent again when it was recorded but
+// reached nobody: no mail carries it and no invite was ever written for it
+// (a target sent while nobody had attended was recorded so before
+// ErrNobodyCame). False when it did reach somebody. The row is locked
+// first, so that a send it waited for is seen with its mails.
+func retakeTarget(ctx context.Context, tx pgx.Tx, t Target, formID uuid.UUID, trigger string) (bool, error) {
+	const row = `event_id = $1 AND session_id IS NOT DISTINCT FROM $2`
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM feedback_mail_targets WHERE `+row+` FOR UPDATE`, t.EventID, t.SessionID); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE feedback_mail_targets SET form_id = $3, trigger = $4, created_at = now()
+		WHERE `+row+`
+		  AND NOT EXISTS (SELECT 1 FROM feedback_mail_items WHERE `+row+`)
+		  AND NOT EXISTS (SELECT 1 FROM feedback_invite_counts WHERE `+row+` AND sent > 0)`,
+		t.EventID, t.SessionID, formID, trigger)
+	return tag.RowsAffected() == 1, err
+}
+
+// audienceSQL are the target's active Tickets that attended it: checked in
+// to the Session, or to any Session of the Event ($2 NULL); for the Event's
+// own form on an Event with no live Session, those with a Venue entry, as
+// the certificate rule counts (event.VenueAttendedSQL). Guests too.
 const audienceSQL = `
 	SELECT DISTINCT c.ticket_id FROM ticket_checkins c
 	JOIN tickets t ON t.id = c.ticket_id AND t.status = 'active'
 	JOIN sessions s ON s.id = c.session_id
 	JOIN event_days d ON d.id = s.event_day_id
-	WHERE d.event_id = $1 AND ($2::uuid IS NULL OR s.id = $2)`
+	WHERE d.event_id = $1 AND ($2::uuid IS NULL OR s.id = $2)
+	UNION
+	SELECT t.id FROM tickets t
+	JOIN events e ON e.id = t.event_id
+	WHERE t.event_id = $1 AND $2::uuid IS NULL AND t.status = 'active' AND ` + event.VenueAttendedSQL
 
 func audience(ctx context.Context, tx pgx.Tx, t Target) ([]uuid.UUID, error) {
 	rows, err := tx.Query(ctx, audienceSQL, t.EventID, t.SessionID)
@@ -192,10 +230,10 @@ func audience(ctx context.Context, tx pgx.Tx, t Target) ([]uuid.UUID, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
-// queueAuto puts the due target in the mail of its EventDay of each Ticket
-// that checked in to it: the Session's day, or, for the Event's own form,
+// queueAuto puts the due target in the mail of its EventDay of each of
+// tickets (its audience): the Session's day, or, for the Event's own form,
 // its last current day (none when it has no day).
-func queueAuto(ctx context.Context, tx pgx.Tx, t dueTarget, now time.Time) error {
+func queueAuto(ctx context.Context, tx pgx.Tx, t dueTarget, tickets []uuid.UUID, now time.Time) error {
 	var day *uuid.UUID
 	if t.SessionID != nil {
 		if err := tx.QueryRow(ctx, `SELECT event_day_id FROM sessions WHERE id = $1`, *t.SessionID).Scan(&day); err != nil {
@@ -208,10 +246,6 @@ func queueAuto(ctx context.Context, tx pgx.Tx, t dueTarget, now time.Time) error
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-	}
-	tickets, err := audience(ctx, tx, t.Target)
-	if err != nil {
-		return err
 	}
 	for _, ticketID := range tickets {
 		due, err := personDayDue(ctx, tx, ticketID, day, t.EndsAt)
@@ -276,9 +310,11 @@ func personDayDue(ctx context.Context, tx pgx.Tx, ticketID uuid.UUID, day *uuid.
 }
 
 // SendNow mails the target's form at once ("Şimdi gönder"): a mail of its
-// own to each Ticket that checked in, not waiting for the day's others.
-// The target counts as sent: the schedule never sends it again. Sending it
-// again is a no-op (false). ErrNoForm when it has no form, ErrNotSendable
+// own to each Ticket that attended (audience), not waiting for the day's
+// others. The target counts as sent: the schedule never sends it again.
+// Sending it again is a no-op (false), unless the first time reached nobody
+// (retakeTarget). ErrNobodyCame, with nothing recorded, while nobody has
+// attended. ErrNoForm when it has no form, ErrNotSendable
 // when the Event is not published (a draft, cancelled) or is archived, or
 // the Session is cancelled or archived.
 func (s *PostgresStore) SendNow(ctx context.Context, t Target, now time.Time) (bool, int, error) {
@@ -311,12 +347,19 @@ func (s *PostgresStore) SendNow(ctx context.Context, t Target, now time.Time) (b
 		return false, 0, ErrNoForm
 	}
 	taken, err := takeTarget(ctx, tx, t, formID, "manual")
+	if err == nil && !taken {
+		taken, err = retakeTarget(ctx, tx, t, formID, "manual")
+	}
 	if err != nil || !taken {
 		return false, 0, err
 	}
 	tickets, err := audience(ctx, tx, t)
 	if err != nil {
 		return false, 0, err
+	}
+	if len(tickets) == 0 {
+		// The record goes with the transaction.
+		return false, 0, ErrNobodyCame
 	}
 	for _, ticketID := range tickets {
 		mailID := uuid.New()

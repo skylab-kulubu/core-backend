@@ -164,7 +164,7 @@ const TicketCancelsPerClientMinute = 10
 // log line names the request alone: never the key, the Ticket or a person.
 //
 //	@Summary		Bileti sayfadan iptal et
-//	@Description	Biletin sahibi bilet sayfasından biletini iptal eder; gövde yok. Etkin bilet etkinlik başlayana dek, bekleme listesindeki etkinlik bitene dek (sonra 409 ticket_cancel_closed); yoklaması alınmış (ticket_checked_in) ve yarışma katılımcısının (ticket_in_competition) bileti iptal edilmez. Zaten iptal edilmiş bilet de aynı yanıtı alır: {"state":"ticket_cancelled"}. Bilet durum postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan kişinin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 10 istek (aşılınca 429 rate_limited, Retry-After).
+//	@Description	Biletin sahibi bilet sayfasından biletini iptal eder; gövde yok. Etkin bilet etkinlik başlayana dek, bekleme listesindeki etkinlik bitene dek (sonra 409 ticket_cancel_closed); katılmış (yoklaması alınmış ya da canlı oturumu olmayan etkinlikte mekân girişi olan; ticket_checked_in) ve yarışma katılımcısının (ticket_in_competition) bileti iptal edilmez. Zaten iptal edilmiş bilet de aynı yanıtı alır: {"state":"ticket_cancelled"}. Bilet durum postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan kişinin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 10 istek (aşılınca 429 rate_limited, Retry-After).
 //	@ID				cancelTicketFromPage
 //	@Tags			Bilet sayfası
 //	@Security
@@ -172,7 +172,7 @@ const TicketCancelsPerClientMinute = 10
 //	@Param			key	path		string	true	"Biletin erişim anahtarı (postadaki bağlantıdan)"
 //	@Success		200	{object}	ticketpage.CancelView
 //	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor ya da sayfa yok"
-//	@Failure		409	{object}	openapi.Problem	"İptal süresi geçti (ticket_cancel_closed), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
+//	@Failure		409	{object}	openapi.Problem	"İptal süresi geçti (ticket_cancel_closed), katılmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
 //	@Failure		410	{object}	openapi.Problem	"Sayfa kapandı (ticket_page_closed)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 10 istek aşıldı (rate_limited; retryAfterSeconds)"
