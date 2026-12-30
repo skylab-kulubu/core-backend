@@ -31372,7 +31372,7 @@
                                 }
                             }
                         },
-                        "description": "id geçersiz, gövde okunamadı (invalid_body), puan ya da ağırlık geçersiz (invalid_points), ağırlık verilen aşama bu yarışmanın değil (unknown_stage), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: composite_kind_invalid, composite_needs_stages, normalization_invalid, normalization_required, stage_weights_invalid, rank_points_invalid, reason_too_long)"
+                        "description": "id geçersiz, gövde okunamadı (invalid_body), puan ya da ağırlık geçersiz (invalid_points), ağırlık verilen aşama bu yarışmanın değil (unknown_stage), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: composite_kind_invalid, composite_needs_stages, normalization_invalid, normalization_required, stage_weights_invalid, rank_points_invalid, series_needs_rank_points, reason_too_long)"
                     },
                     "401": {
                         "content": {
@@ -35201,7 +35201,7 @@
         },
         "/competitions/{id}/series": {
             "put": {
-                "description": "seriesId verilen seriye bağlar (başka serideyse ondan ayırır), null seriden ayırır. Seri yarışmanın yalnız ilan edilmiş sonucunu sayar. Etkinlik serinin sahip ekibinin ya da alt ekiplerinden birinin olmalıdır. İptal edilmiş yarışma değişmez. Yetki: hem etkinliğin yarışmalarını hem serinin sahip ekibinin yarışmalarını yönetmek (competition:manage, Lider ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan ekibin üyesi). Seriden ayırırken o serinin sahip ekibi için de aranır.",
+                "description": "seriesId verilen seriye bağlar (başka serideyse ondan ayırır), null seriden ayırır. Seri yarışmanın yalnız ilan edilmiş sonucunu sayar. Etkinlik serinin sahip ekibinin ya da alt ekiplerinden birinin olmalıdır. Sonucu jürinin z-puanından gelen yarışma, puanları toplayan (sum, best_n) seriye bağlanmaz (series_needs_rank_points). İptal edilmiş yarışma değişmez. Yetki: hem etkinliğin yarışmalarını hem serinin sahip ekibinin yarışmalarını yönetmek (competition:manage, Lider ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan ekibin üyesi). Seriden ayırırken o serinin sahip ekibi için de aranır.",
                 "operationId": "setCompetitionSeries",
                 "parameters": [
                     {
@@ -35246,7 +35246,7 @@
                                 }
                             }
                         },
-                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz ya da yarışmanın puanları sıfırın altına inebilir ve seri puanları topluyor (competition_invalid; reason: series_needs_rank_points)"
                     },
                     "401": {
                         "content": {
@@ -35771,7 +35771,7 @@
                                 }
                             }
                         },
-                        "description": "id geçersiz, gövde okunamadı (invalid_body) ya da girdi hatalı (competition_invalid; reason: name_required, name_too_long, strategy_unknown, stage_config_invalid, stage_dates_invalid, stage_start_required, too_many_stages, normalization_required; ayar hatasında fields)"
+                        "description": "id geçersiz, gövde okunamadı (invalid_body) ya da girdi hatalı (competition_invalid; reason: name_required, name_too_long, strategy_unknown, stage_config_invalid, stage_dates_invalid, stage_start_required, too_many_stages, normalization_required, series_needs_rank_points; ayar hatasında fields)"
                     },
                     "401": {
                         "content": {
@@ -35892,7 +35892,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_visibility_judged, stage_freeze_required, stage_freeze_invalid, normalization_required, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_visibility_judged, stage_freeze_required, stage_freeze_invalid, normalization_required, series_needs_rank_points, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
                     },
                     "401": {
                         "content": {
@@ -36134,7 +36134,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required), çok uzun ya da kalan aşamanın puanları yarışmanın serisinde toplanamaz (competition_invalid; reason: reason_too_long, series_needs_rank_points)"
                     },
                     "401": {
                         "content": {
@@ -65821,7 +65821,7 @@
                 ]
             },
             "patch": {
-                "description": "Gövdede verilen alanları değiştirir; tablo her okumada yeni ayarla hesaplanır. best_n bestN ister, rank_points rankPoints ister. Sahip ekip değişmez. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.",
+                "description": "Gövdede verilen alanları değiştirir; tablo her okumada yeni ayarla hesaplanır. best_n bestN ister, rank_points rankPoints ister. Serideki bir yarışmanın sonucu jürinin z-puanından geliyorsa puanlar sıfırın altına inebilir; o seride sum ve best_n seçilmez (series_needs_rank_points). Sahip ekip değişmez. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.",
                 "operationId": "updateSeries",
                 "parameters": [
                     {
@@ -65866,7 +65866,7 @@
                                 }
                             }
                         },
-                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, puan geçersiz (invalid_points) ya da ayar hatalı (competition_invalid; reason: name_required, name_too_long, slug_invalid, aggregation_invalid, tie_rule_invalid, best_n_invalid, rank_points_invalid, too_many_score_presets)"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, puan geçersiz (invalid_points) ya da ayar hatalı (competition_invalid; reason: name_required, name_too_long, slug_invalid, aggregation_invalid, tie_rule_invalid, best_n_invalid, rank_points_invalid, too_many_score_presets, series_needs_rank_points)"
                     },
                     "401": {
                         "content": {

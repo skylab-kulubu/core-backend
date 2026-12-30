@@ -96,7 +96,18 @@ func (s *MemoryStore) changeSeries(id uuid.UUID, by audit.Actor, change func(Ser
 }
 
 func (s *MemoryStore) UpdateSeries(_ context.Context, id uuid.UUID, in SeriesInput, by audit.Actor) (Series, error) {
-	return s.changeSeries(id, by, in.apply)
+	return s.changeSeries(id, by, func(old Series) (Series, []string, error) {
+		sr, fields, err := in.apply(old)
+		if err != nil || !slices.Contains(fields, "aggregation") {
+			return sr, fields, err
+		}
+		for _, c := range s.competitions {
+			if c.seriesAggregation = sr.Aggregation; sameSeries(c.SeriesID, &id) && c.breaksSeries() {
+				return Series{}, nil, ErrSeriesAddsScores
+			}
+		}
+		return sr, fields, nil
+	})
 }
 
 func (s *MemoryStore) SetSeriesPeriods(_ context.Context, id uuid.UUID, periods []SeriesPeriod, basedOn *time.Time, by audit.Actor) (Series, error) {
@@ -177,8 +188,13 @@ func (s *MemoryStore) SetSeries(ctx context.Context, competitionID uuid.UUID, fr
 		return Competition{}, errSeriesMoved
 	}
 	if seriesID != nil {
-		if sr, ok := s.series[*seriesID]; !ok || sr.ArchivedAt != nil {
+		sr, ok := s.series[*seriesID]
+		if !ok || sr.ArchivedAt != nil {
 			return Competition{}, ErrSeriesNotFound
+		}
+		to := c
+		if to.seriesAggregation = sr.Aggregation; to.breaksSeries() {
+			return Competition{}, ErrSeriesAddsScores
 		}
 	}
 	if old := c.SeriesID; old != nil {

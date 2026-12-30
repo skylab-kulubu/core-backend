@@ -194,7 +194,7 @@ type stageBody struct {
 //	@Param			stageId	path		string					true	"Aşama"		format(uuid)
 //	@Param			body	body		CompetitionStageRequest	true	"Değişen alanlar ve nedeni"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_visibility_judged, stage_freeze_required, stage_freeze_invalid, normalization_required, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_visibility_judged, stage_freeze_required, stage_freeze_invalid, normalization_required, series_needs_rank_points, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"

@@ -146,6 +146,21 @@ type StagesWrite struct {
 // store holds the Competition alone.
 type StagesChange func(c Competition, l stageLedger, past []Advancement) (StagesWrite, error)
 
+// on is c with the Stages and the Composite that w writes.
+func (w StagesWrite) on(c Competition) Competition {
+	c.Stages = slices.Clone(c.Stages)
+	if w.Add != nil {
+		c.Stages = append(c.Stages, *w.Add)
+	}
+	if w.Archive != nil {
+		c.Stages = slices.DeleteFunc(c.Stages, func(st Stage) bool { return st.ID == *w.Archive })
+	}
+	if w.Composite != nil {
+		c.Composite = w.Composite
+	}
+	return c
+}
+
 // has reports whether the Entrant is in the Stage: everyone is in the first
 // one, in a later one who advanced to it. Whether the Entrant is active is
 // another question.
@@ -302,7 +317,11 @@ func (s *service) changeStages(ctx context.Context, p authz.Principal, id uuid.U
 		if !allowed(now.Status, in) {
 			return StagesWrite{}, ErrStatus
 		}
-		return change(now, l, past, by)
+		w, err := change(now, l, past, by)
+		if err != nil {
+			return StagesWrite{}, err
+		}
+		return w, now.staysInSeries(w.on(now))
 	}); err != nil {
 		return Competition{}, err
 	}
