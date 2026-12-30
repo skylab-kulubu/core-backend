@@ -545,7 +545,7 @@ deletes its tracking data in its own erasure step
 
 | Variable | |
 |---|---|
-| `COMMUNICATION_PREFERENCE_KEY` | key version 1: 32 random bytes, unpadded base64url (OpenBao reference, set by a wizard). Its own key, not `CONTACT_CONSENT_KEY` (which stays unset in production until the retention sweep runs). Never changed in place: a new key is a new version ([the key ring](#the-unsubscribe-link)) |
+| `COMMUNICATION_PREFERENCE_KEY` | key version 1: 32 random bytes, unpadded base64url (OpenBao reference, set by a wizard). Its own key, not `CONTACT_CONSENT_KEY`. Never changed in place: a new key is a new version ([the key ring](#the-unsubscribe-link)) |
 | `COMMUNICATION_PREFERENCE_KEY_V<n>` | key version `n` (2–255), the same form, each its own OpenBao reference. `COMMUNICATION_PREFERENCE_KEY_V1` is not read: version 1 is the variable above. No version set at all: off, every route above `503` |
 | `COMMUNICATION_PREFERENCE_KEY_CURRENT` | the version new links are signed with, 1–255; unset: 1. It must name a version that is set |
 | `PUBLIC_API_ORIGIN` | required with the key: where the links point |

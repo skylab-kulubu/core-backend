@@ -75,7 +75,7 @@ A click is stored with the `utm_source` and `utm_medium` it came with, so a
 channel named under Forms' "Diğer" shows under its own name in the
 statistics (which look back 90 days). A year after the click, the retention
 sweep keeps them only when they are a known channel and writes `other`
-otherwise ([`retention-sweep.md`](retention-sweep.md#rules-rule-set-v3) lists
+otherwise ([`retention-sweep.md`](retention-sweep.md) lists
 the channels).
 
 **Untagged hops are recognised where they can be.** When a hop carries no
@@ -145,3 +145,5 @@ that is invalid or retired, is logged and the form keeps its own link.
   `/{alias}/ig` reaches the channel route without a proxy change.
   The bare root `skyl.app/` is not rewritten and reaches Core as `/`
   (see `docs/short-link-miss-page.md`).
+- `SHORT_ORIGIN` is the origin of the short link printed in a QR code
+  (`{SHORT_ORIGIN}/{alias}`); unset, `https://skyl.app`.

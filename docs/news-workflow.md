@@ -1070,9 +1070,8 @@ startup. It takes effect with `NEWS_WORKFLOW=on`, a publisher
 (`409 news_email_off`), and a version that asked before is approved without
 its e-mail, with the warning `news_email_off`. A core with the switch off
 leaves the rows alone but for those a day old: while one deployment replaces
-another, the new one sends them. Turn it on once the panel's approval shows
-the audience and sends its answer, SkyNotify takes approved sends
-(`SKYNOTIFY_NEWS_SEND=on`) and core's service account has
+another, the new one sends them. On, it needs SkyNotify to take approved
+sends (`SKYNOTIFY_NEWS_SEND=on`) and core's service account to have
 `skynotify:news:send`.
 
 **Rolling back.** The release before neither reads nor writes the table, so

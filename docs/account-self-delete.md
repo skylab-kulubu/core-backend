@@ -60,8 +60,7 @@ the JWKS. Core asks the realm instead, with RFC 7662 token introspection at
 own confidential client (`client_secret_post`). Keycloak 26 answers
 `active:true` only for a token whose audience contains the calling client, so
 this works once sky-account mints the sudo token with
-`aud: ["sky-account", "core"]` (Keycloak ticket K3e). The audience check stays
-on for every token Core introspects;
+`aud: ["sky-account", "core"]`. The audience check stays on for every token Core introspects;
 `allow.token.introspection.without.audience.check` is not needed and must not
 be set on the `core` client.
 
@@ -245,7 +244,7 @@ access/application logs. Release validation must include a synthetic request
 through the production ingress and an explicit inspection of proxy, APM and
 application telemetry proving that no header value was retained.
 
-## Errors and release gate
+## Errors and settings
 
 All responses use `Cache-Control: no-store`. Stable error codes are:
 
@@ -265,22 +264,6 @@ gate for intake, retry and worker consumption. When it is true,
 unpadded base64url `ACCOUNT_DELETION_RECEIPT_KEY` containing exactly 32 random
 bytes are mandatory. Status reads remain available while the feature is off.
 
-Account Center's `ACCOUNT_ERASURE_MODE` stays `off`, and Core's
-`ACCOUNT_ERASURE_WORKER_ENABLED` stays `false`, until Account Center sends the
-sudo proof for deletion and Keycloak K3e (sudo tokens naming `core` in their
-audience) is live in the same environment. Before that, a sudo proof
-introspects as inactive and is refused, and deletion depends on the Keycloak
-re-authentication hop. The replay of an accepted key must also be live in
-that environment, so that a lost answer is still recoverable after the saga
-has closed the session.
-
-Production enablement is still blocked on the release gate in
-[`account-lifecycle.md`](account-lifecycle.md#keycloak-and-federated-users).
-The local full harness proves disable, logout, delete and the retry after
-`404` against a real Keycloak, and that a deleted person who signs in again
-through `OBS` gets a new `sub`. The old-JWT matrix
-then runs in production with a throwaway test account, and the
-identity-service owner approves. No production clone is built.
 Enablement is also blocked on the ingress/APM redaction validation above and
 the erase endpoints of all three services, Forms' included (ADR-0051): the
 worker does not start without every service URL. This implementation does not

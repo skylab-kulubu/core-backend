@@ -531,7 +531,7 @@ Each signed-in person has one budget for single-step uploads, shared by
 - at most 2048 MiB (2 GiB) of request body per rolling 24 hours.
 
 These are higher than a first estimate (30 and 500 MB) on purpose.
-Superadmin's gallery input uploads every selected image in one loop, so a
+The admin panel's gallery input uploads every selected image in one loop, so a
 lower count would refuse an organizer's gallery partway through, on every
 retry, and leave the uploads before it unattached; a normal event photo day
 would use up 500 MB. The budget is there to bound a stolen or misused
@@ -1362,7 +1362,9 @@ recorded apart.
 
 **A legacy Media gets no expiry by itself**: not when it is uploaded
 (`legacy` has `pending_ttl` `none`), and not when its last Media attachment is
-removed. Skyforms, CMS and superadmin upload without a purpose today, and a
+removed. Skyforms and the CMS upload without a purpose, and so does the admin
+panel's certificate template editor for a picture `certificate_asset` does not
+take (SVG, WebP, or any while private Media is off); a
 legacy Media may still be used outside core by its address (CMS content stores
 addresses) after core stops linking it. The only thing that gives one an
 expiry is the orphan switch the operator runs after reviewing the legacy report (see
@@ -1481,9 +1483,8 @@ it as `profile_picture`.
 
 **Transition rule for legacy Media.** A `legacy` Media fits every role but
 an Event's files, videos and video posters, as any Media could be linked
-anywhere before Media purpose. superadmin still uploads Event covers, gallery photos and
-certificate assets without a purpose until it sends one, and
-Skyforms and CMS until they attach their Media. The other rules (linkable, Team media
+anywhere before Media purpose. Skyforms and the CMS
+upload without a purpose until they attach their Media. The other rules (linkable, Team media
 library) apply to legacy Media too. The rule ends when purpose-less uploads
 fall to the strict rule. An Event's files and videos
 (`event_file`, `event_video`) came after Media purpose, so no Media was ever
@@ -2297,7 +2298,7 @@ Two callers may ask:
 - **A privileged admin** (ADMIN, YK, DK), for a core purpose
   (`certificate_asset`): the admin is the person the link is for, and the body
   names no one (`{}`); any `onBehalfOf`, a malformed one included, is `400`.
-  This is how superadmin's certificate template editor shows a private
+  This is how the admin panel's certificate template editor shows a private
   background.
 
 Anything else is `404`: another product's Media, a public one, a core Media
