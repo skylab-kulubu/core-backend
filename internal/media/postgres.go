@@ -280,13 +280,16 @@ func (s *PostgresStore) ExpireUnattachedAt(ctx context.Context, id uuid.UUID, at
 	return nil
 }
 
+// ListPurgeCandidates returns the archived Media to purge, the one tried or
+// checked longest ago first: a Media whose objects cannot be deleted goes to
+// the back after each try, so however many fail, the others get their turn.
 func (s *PostgresStore) ListPurgeCandidates(ctx context.Context, deletedBefore time.Time, limit int) ([]Media, error) {
 	if limit <= 0 {
 		limit = 25
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+mediaCols+` FROM media
 		WHERE deleted_at IS NOT NULL AND deleted_at <= $1 AND blob_purged_at IS NULL
-		ORDER BY blob_purge_started_at NULLS LAST, COALESCE(blob_purge_checked_at, deleted_at), id LIMIT $2`, deletedBefore, limit)
+		ORDER BY COALESCE(blob_purge_checked_at, deleted_at), id LIMIT $2`, deletedBefore, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -360,16 +363,16 @@ func (q purgeQueue) claimable(archived, expired bool) bool {
 	return archived
 }
 
-// holdsBack reports, under the purge's locks, whether the queue must leave
-// the Media: the archive and expiry purges while anything uses it
-// (mediaReferenced), the erasure purge unless account erasure recorded it and
-// it is the person's own (erasedAsPersonal).
-func (q purgeQueue) holdsBack(ctx context.Context, tx postgresMediaTx, id uuid.UUID) (bool, error) {
+// holdsBack reports whether the queue must leave the Media: the archive and
+// expiry purges while anything uses it (mediaReferenced), the erasure purge
+// unless account erasure recorded it and it is the person's own
+// (erasedAsPersonal).
+func (q purgeQueue) holdsBack(ctx context.Context, db postgresMediaTx, id uuid.UUID) (bool, error) {
 	if q == erasedQueue {
-		personal, err := erasedAsPersonal(ctx, tx, id)
+		personal, err := erasedAsPersonal(ctx, db, id)
 		return !personal, err
 	}
-	return mediaReferenced(ctx, tx, id)
+	return mediaReferenced(ctx, db, id)
 }
 
 // purgeOutcome is how a purge of one Media ended.
@@ -379,7 +382,7 @@ const (
 	// purgeSkipped: the queue may not start on the Media now (not
 	// claimable, purged already, or its claim went meanwhile).
 	purgeSkipped purgeOutcome = iota
-	// purgeHeldBack: the queue's check under the purge's locks leaves it.
+	// purgeHeldBack: the queue's check leaves it.
 	purgeHeldBack
 	// purgeClaimed: the durable claim is taken (now or before); the purge
 	// goes on. Only the claim answers it.
@@ -407,52 +410,67 @@ func (s *PostgresStore) purgeBlob(ctx context.Context, id uuid.UUID, purgedAt ti
 // purge is the two-phase purge: a durable claim after the locked check of
 // its queue (queue.holdsBack), the idempotent object deletion, then the
 // record.
+//
+// Only the claim takes locks, for the moment its check takes. The deletion
+// waits on object storage, so it runs with no lock, transaction or
+// connection held: slow storage never holds up a write to an Event, a User
+// or any other record that can use a Media. What keeps the Media safe
+// meanwhile is the claim itself:
+//
+//   - nothing can start using it: the current-media triggers refuse a new
+//     link to a claimed Media, and the claim waited for every link that was
+//     being written before it;
+//   - it cannot be restored, moved to another key or given new sizes;
+//   - no purge lets a claim go, its own or another's: an object may be half
+//     deleted behind it. A claimed Media ends only purged.
+//
+// So a purge cut short at any point is finished by a later one, and two at
+// once delete the same objects and record them once.
 func (s *PostgresStore) purge(ctx context.Context, id uuid.UUID, purgedAt time.Time, queue purgeQueue, purge func(string) error) (purgeOutcome, error) {
 	claim, err := s.claimBlobPurge(ctx, id, purgedAt, queue)
 	if err != nil || claim != purgeClaimed {
 		return claim, err
 	}
-
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return purgeSkipped, err
-	}
-	defer tx.Rollback(ctx)
-
-	if err := lockMediaReferenceWriters(ctx, tx); err != nil {
-		return purgeSkipped, err
-	}
 	var key string
-	err = tx.QueryRow(ctx, `SELECT file_url FROM media
-		WHERE id = $1 AND blob_purge_started_at IS NOT NULL AND blob_purged_at IS NULL
-		FOR UPDATE`, id).Scan(&key)
+	err = s.pool.QueryRow(ctx, `SELECT file_url FROM media
+		WHERE id = $1 AND blob_purge_started_at IS NOT NULL AND blob_purged_at IS NULL`, id).Scan(&key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return purgeSkipped, nil
 	}
 	if err != nil {
 		return purgeSkipped, err
 	}
-
-	held, err := queue.holdsBack(ctx, tx, id)
+	// A claim this queue would not have taken (account erasure's, on an
+	// Answer file a response still holds) is left to whoever took it.
+	held, err := queue.holdsBack(ctx, s.pool, id)
 	if err != nil {
 		return purgeSkipped, err
 	}
 	if held {
-		if _, err := tx.Exec(ctx, `UPDATE media SET blob_purge_started_at = NULL, blob_purge_checked_at = $2 WHERE id = $1`, id, purgedAt); err != nil {
-			return purgeSkipped, err
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return purgeSkipped, err
-		}
 		return purgeHeldBack, nil
 	}
 	if err := purgeMediaObjects(id, key, purge); err != nil {
 		return purgeSkipped, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE media
-		SET blob_purged_at = $2, blob_purge_checked_at = $2, updated_at = $2, deleted_at = COALESCE(deleted_at, $2)
-		WHERE id = $1`, id, purgedAt); err != nil {
+	return s.recordBlobPurged(ctx, id, purgedAt, queue)
+}
+
+// recordBlobPurged records a claimed Media's objects deleted: purgeDone, or
+// purgeSkipped when another purge recorded it first.
+func (s *PostgresStore) recordBlobPurged(ctx context.Context, id uuid.UUID, purgedAt time.Time, queue purgeQueue) (purgeOutcome, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
 		return purgeSkipped, err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE media
+		SET blob_purged_at = $2, blob_purge_checked_at = $2, updated_at = $2, deleted_at = COALESCE(deleted_at, $2)
+		WHERE id = $1 AND blob_purged_at IS NULL`, id, purgedAt)
+	if err != nil {
+		return purgeSkipped, err
+	}
+	if tag.RowsAffected() == 0 {
+		return purgeSkipped, nil
 	}
 	// Account erasure's record of the Media goes with its purge, so the
 	// request never holds the id of a Media already gone.
@@ -472,6 +490,9 @@ type postgresMediaTx interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+// lockMediaReferenceWriters waits for every link being written and holds off
+// new ones until the transaction ends. Writes to these tables wait
+// meanwhile, so nothing slow may run under it.
 func lockMediaReferenceWriters(ctx context.Context, tx postgresMediaTx) error {
 	_, err := tx.Exec(ctx, `LOCK TABLE events, event_images, event_files, event_videos, event_ticket_images, users, certificate_templates, certificate_template_versions, certificate_fonts, team_task_submission_files, problem_report_images, team_resources, competition_submission_files, media_attachments IN SHARE MODE`)
 	return err
@@ -602,7 +623,11 @@ func (s *PostgresStore) claimBlobPurge(ctx context.Context, id uuid.UUID, claime
 			return purgeHeldBack, err
 		}
 	}
-	if startedAt == nil {
+	if startedAt != nil {
+		if _, err := tx.Exec(ctx, `UPDATE media SET blob_purge_checked_at = $2 WHERE id = $1`, id, claimedAt); err != nil {
+			return purgeSkipped, err
+		}
+	} else {
 		if !queue.claimable(archived, expired) {
 			return purgeSkipped, nil
 		}

@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -57,22 +58,32 @@ type PurgeReport struct {
 	Scanned    int
 	Purged     int
 	Referenced int
+	Failed     int
 }
 
 // PurgeDeleted removes blobs only after the recovery window and after the
-// store has checked all durable media references under a database lock.
+// store has checked all durable media references under a database lock. A
+// Media whose purge fails is counted and tried again on a later run, and never
+// holds up the others: the error joins every failure, each naming its Media.
+// A cancelled ctx ends the run.
 func PurgeDeleted(ctx context.Context, store Store, blobs BlobStore, now time.Time, recoveryWindow time.Duration, limit int) (PurgeReport, error) {
 	items, err := store.ListPurgeCandidates(ctx, now.Add(-recoveryWindow), limit)
 	if err != nil {
 		return PurgeReport{}, err
 	}
 	report := PurgeReport{Scanned: len(items)}
+	var failures []error
 	for _, item := range items {
 		candidateCtx, cancel := context.WithTimeout(ctx, blobPurgeCandidateTimeout)
 		purged, err := store.PurgeBlobIfUnreferenced(candidateCtx, item.ID, now, purgeDeleter(candidateCtx, blobs))
 		cancel()
+		if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
+			return report, ctxErr
+		}
 		if err != nil {
-			return report, err
+			report.Failed++
+			failures = append(failures, &BackfillError{Kind: "media", ID: item.ID, Err: err})
+			continue
 		}
 		if purged {
 			report.Purged++
@@ -80,7 +91,7 @@ func PurgeDeleted(ctx context.Context, store Store, blobs BlobStore, now time.Ti
 			report.Referenced++
 		}
 	}
-	return report, nil
+	return report, errors.Join(failures...)
 }
 
 // ExpiryReport counts one pass of the expiry cleanup.

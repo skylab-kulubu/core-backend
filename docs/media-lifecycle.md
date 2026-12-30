@@ -30,11 +30,31 @@ The same worker then runs the expiry cleanup described under
 
 Blob deletion is a crash-safe two-phase transition:
 
-1. `blob_purge_started_at` is committed after the locked reference check.
-2. Restore is rejected with a conflict while this durable claim exists.
-3. R2 deletion is retried idempotently; a process failure after object deletion
-   leaves the claim intact.
+1. `blob_purge_started_at` is committed after the locked reference check. The
+   check locks the tables that can link a Media (`IN SHARE MODE`) and the Media
+   row, so it waits for every link being written; it lasts as long as its
+   queries.
+2. Restore is rejected with a conflict while this durable claim exists, and
+   the current-media triggers refuse any new link to the Media.
+3. R2 deletion runs with no lock, transaction or database connection held:
+   slow storage never holds up saving an Event, a User or anything else that
+   can link a Media. It is retried idempotently; a process failure after
+   object deletion leaves the claim intact.
 4. `blob_purged_at` is committed only after object deletion succeeds.
+
+A claim is never taken back: an object may be half deleted behind it, whoever
+took it. So a purge cut short at any step is finished by a later run, and two
+purges of one Media at once delete the same objects and record them once:
+
+| Cut short | What is left | What finishes it |
+| --- | --- | --- |
+| After the claim, before the deletion | The object, claimed: not restorable, not linkable, not served | The next run deletes it |
+| After some of its objects went | The rest, claimed | The next run deletes every object again; a missing one counts as deleted |
+| After the deletion, before the record | A claimed record with no object | The next run finds nothing to delete and records it |
+
+A Media whose deletion fails is counted, logged with its id and tried again on
+a later run; it never holds up the others. The archived batch takes the Media
+tried or checked longest ago first, so Media that keep failing cannot fill it.
 
 After `blob_purged_at` is set, the metadata remains available to authorized
 lifecycle views for audit, but restore returns `410 Gone`. There is no public
@@ -176,11 +196,11 @@ it.
 
 The queue is the `media_cdn_purges` table, one row per address, so a restart
 loses no purge; queuing an address again makes it due at once. It has two
-database connections of its own, apart from core's pool: a blob purge holds
-one of core's connections in a transaction whose reference check takes SHARE
-locks while it deletes, and requests waiting on those locks could hold every
-other connection of a shared pool, so the delete's insert would wait for the
-purge's timeout with the locks held. The purge
+database connections of its own, apart from core's pool: the staging sweeper
+holds one of core's connections in a transaction, with the upload's row
+locked, while it deletes, and under load every other connection of a shared
+pool can be taken, so the delete's insert would wait with that row locked.
+The purge
 worker (`media.CDNPurger`) runs at startup, whenever an address is queued and
 every 15 seconds: it leases up to 30 due addresses for two minutes, has
 Cloudflare purge them in one call (`POST /zones/{zone}/purge_cache`;
@@ -1443,8 +1463,8 @@ itself (raw SQL, a cascade) waits there for the other to commit, and then
 sees its links; without it, two such writers could leave a Media attachment
 nothing holds, or a poster without one. Core's own writers lock the Event
 first anyway (the lists' lock, below), so for them the trigger's lock is one
-they hold already, and it takes nothing the purge waits for (the purge locks
-the tables `IN SHARE MODE`, which a row lock on an Event does not conflict
+they hold already, and it takes nothing the purge waits for (the purge's claim
+locks the tables `IN SHARE MODE`, which a row lock on an Event does not conflict
 with). A writer that changes a video's row before it locks the Event, the
 other way round from core's, can deadlock against a core write to the same
 video; PostgreSQL detects it and aborts one of them, and nothing is left
@@ -3722,8 +3742,8 @@ whichever key it is.
 A person's account erasure ([`account-lifecycle.md`](account-lifecycle.md))
 tells their uploads apart by Media purpose. The
 rule is one function, `personalOnErasureSQL` in
-`internal/media/account_erasure.go`, read under the purge's locks when
-`erase_profile_media` comes to each upload:
+`internal/media/account_erasure.go`, read as the purge claims each upload
+`erase_profile_media` comes to:
 
 - **Personal** (`answer_file`, `answer_file_large`): purged at once, whatever
   still uses them and whatever their malware scan state (a `scanning` one
@@ -3781,7 +3801,7 @@ No new saga step does this; the two existing ones do:
    object is purged already), then every recorded upload, and the rule above
    decides each one:
    - The person's own is purged through the same two-phase purge as the
-     archive and expiry purges, with the same table locks, the durable claim
+     archive and expiry purges, with the same locked claim
      that blocks restore and new Media attachments, and the image sizes, but
      without their reference check. Its Media attachments stay, pointing at a
      purged Media, which reads refuse as not found (a Skyforms read link,

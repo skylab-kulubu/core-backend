@@ -82,8 +82,8 @@ func (e redactedError) Unwrap() error { return e.cause }
 // personalOnErasureSQL is the account erasure's rule, the one place it
 // lives: whether an upload the person's erasure recorded is theirs, and
 // purged at once, or club content, which keeps its file without their name.
-// It is an SQL condition on the Media id names, read under the purge's locks
-// once the person's own profile link is gone:
+// It is an SQL condition on the Media id names, read as the purge claims the
+// Media, once the person's own profile link is gone:
 //
 //   - answer_file, answer_file_large, team_submission, problem_report_image: theirs;
 //   - profile_picture: theirs, unless it is someone's current profile
@@ -128,11 +128,11 @@ func recordedForErasure(ctx context.Context, db postgresMediaTx, id uuid.UUID) (
 	return recorded, err
 }
 
-// erasedAsPersonal reports, under the purge's locks, whether account erasure
-// recorded the Media and it is the person's own (personalOnErasureSQL).
-func erasedAsPersonal(ctx context.Context, tx postgresMediaTx, id uuid.UUID) (bool, error) {
+// erasedAsPersonal reports whether account erasure recorded the Media and it
+// is the person's own (personalOnErasureSQL).
+func erasedAsPersonal(ctx context.Context, db postgresMediaTx, id uuid.UUID) (bool, error) {
 	var personal bool
-	err := tx.QueryRow(ctx, `SELECT `+recordedSQL+` AND COALESCE(`+personalOnErasureSQL("$1")+`, false)`, id).Scan(&personal)
+	err := db.QueryRow(ctx, `SELECT `+recordedSQL+` AND COALESCE(`+personalOnErasureSQL("$1")+`, false)`, id).Scan(&personal)
 	return personal, err
 }
 
@@ -250,7 +250,7 @@ func (e *ImmediateBlobEraser) ensureErased(ctx context.Context, id uuid.UUID, at
 }
 
 // eraseUpload ends the erasure of a recorded upload. The store's two-phase
-// purge (erasedQueue), with its locks and durable claim, purges the
+// purge (erasedQueue), with its locked claim, purges the
 // person's own; club content is held back and kept (keepClub). A Media
 // purged another way meanwhile only loses its record.
 func (e *ImmediateBlobEraser) eraseUpload(ctx context.Context, id uuid.UUID, at time.Time) error {

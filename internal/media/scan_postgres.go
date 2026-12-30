@@ -181,8 +181,7 @@ func (s *PostgresStore) RejectOverdueScans(ctx context.Context, now time.Time, d
 // FinishScanRejection deletes the objects of a rejected Media and records
 // them purged, letting go of its scan claim. Deleting is idempotent, so a
 // rejection cut short (a crash, a storage failure) is finished by a later
-// pass. The purge claim is taken again should another purge have let it go
-// meanwhile. done is false when there is nothing left to delete.
+// pass. done is false when there is nothing left to delete.
 func (s *PostgresStore) FinishScanRejection(ctx context.Context, id uuid.UUID, now time.Time, purge func(key string) error) (done bool, err error) {
 	var key string
 	err = s.pool.QueryRow(ctx, `
