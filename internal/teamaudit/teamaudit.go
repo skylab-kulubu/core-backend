@@ -152,6 +152,11 @@ const (
 	ActionUserIdentityUnlink   Action = "user.idp.unlink"
 	ActionUserLockoutClear     Action = "user.lockout.clear"
 	ActionUserProfile          Action = "user.profile"
+	// ActionUserDelete is a person's erasure asked for by someone else
+	// (DELETE /v1/users/{id}), each time it is asked for; ActionUserLogout is
+	// every session of theirs ended (POST /v1/users/{id}/logout).
+	ActionUserDelete Action = "user.delete"
+	ActionUserLogout Action = "user.logout"
 	// ActionUserRoles is a role mapped to, or unmapped from, a person
 	// directly (not through a Group), through core
 	// (POST and DELETE /v1/users/{id}/client-roles) or in Keycloak's
@@ -175,7 +180,7 @@ var UserActions = []Action{
 	ActionUserEnable, ActionUserDisable, ActionUserPasswordSet, ActionUserPasswordMail,
 	ActionUserEmailChange, ActionUserEmailVerify, ActionUserEmailMail, ActionUserEmailPrimary,
 	ActionUserRequiredActions, ActionUserCredentialRemove, ActionUserIdentityUnlink,
-	ActionUserLockoutClear, ActionUserProfile, ActionUserRoles,
+	ActionUserLockoutClear, ActionUserProfile, ActionUserRoles, ActionUserDelete, ActionUserLogout,
 }
 
 // Actions are every action the table's check accepts.
@@ -193,7 +198,7 @@ var Actions = []Action{
 	ActionUserEnable, ActionUserDisable, ActionUserPasswordSet, ActionUserPasswordMail,
 	ActionUserEmailChange, ActionUserEmailVerify, ActionUserEmailMail, ActionUserEmailPrimary,
 	ActionUserRequiredActions, ActionUserCredentialRemove, ActionUserIdentityUnlink,
-	ActionUserLockoutClear, ActionUserProfile, ActionUserRoles,
+	ActionUserLockoutClear, ActionUserProfile, ActionUserRoles, ActionUserDelete, ActionUserLogout,
 	ActionKeycloakClient, ActionKeycloakRole,
 }
 

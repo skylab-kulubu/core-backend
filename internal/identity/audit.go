@@ -10,6 +10,7 @@ import (
 	"github.com/Nerzal/gocloak/v13"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 // AuditedDirectory is dir with its Group writes in the Team audit record
@@ -107,6 +108,9 @@ func refusal(err error) (string, bool) {
 		return "forbidden", true
 	case errors.Is(err, ErrInvalid):
 		return "invalid", true
+	case errors.Is(err, user.ErrAccountBlocked), errors.Is(err, user.ErrConflict):
+		// core refused the person's row (an erasure request).
+		return "conflict", true
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout", false
 	case errors.Is(err, context.Canceled):

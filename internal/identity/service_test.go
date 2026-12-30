@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -26,6 +27,12 @@ func privileged() authz.Principal {
 	return authz.Principal{ID: "yk", Groups: []string{"/UYELER/YK"}}
 }
 
+// recorded is ctx with the caller as the Team audit record's actor, which
+// the account writes need (no actor, no row, no change).
+func recorded(ctx context.Context) context.Context {
+	return teamaudit.WithActor(ctx, teamaudit.Actor{ID: uuid.New(), Basis: teamaudit.BasisPrivileged, Client: "admin"})
+}
+
 func member() authz.Principal {
 	return authz.Principal{ID: "mem", Groups: []string{"/UYELER/ARGE/WEBLAB"}}
 }
@@ -37,6 +44,7 @@ func setup(t *testing.T) (*identity.Memory, *user.MemoryStore, identity.Service)
 	svc := identity.NewServiceWithOptions(dir, store, authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{
 		AccountErasureEnabled: true,
 		AccessProjector:       &deletionProjector{},
+		TeamAudit:             teamaudit.NewMemory(),
 	})
 	return dir, store, svc
 }
@@ -50,8 +58,9 @@ func TestServiceDeleteUserReturnsUnavailableUntilDurableMarkerIsProjected(t *tes
 	svc := identity.NewServiceWithOptions(dir, store, authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{
 		AccountErasureEnabled: true,
 		AccessProjector:       projector,
+		TeamAudit:             teamaudit.NewMemory(),
 	})
-	ctx := context.Background()
+	ctx := recorded(context.Background())
 	targetID := uuid.New()
 	dir.PutUser(identity.Person{ID: targetID, Email: "projection@example.test"})
 	if _, _, err := user.NewService(store).Ensure(ctx, targetID, user.Profile{Email: "projection@example.test"}); err != nil {
@@ -346,7 +355,7 @@ func TestService_DeleteUserQueuesLifecycleWithoutPhysicalDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := svc.DeleteUser(ctx, privileged(), created.ID); err != nil {
+	if err := svc.DeleteUser(recorded(ctx), privileged(), created.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := dir.GetUser(ctx, created.ID); err != nil {
@@ -403,7 +412,7 @@ func TestService_DeleteUserQueuesDirectoryOnlyIdentity(t *testing.T) {
 	id := uuid.MustParse("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee")
 	dir.PutUser(identity.Person{ID: id, Email: "directory@example.com", FirstName: "Directory", LastName: "Only"})
 
-	if err := svc.DeleteUser(ctx, privileged(), id); err != nil {
+	if err := svc.DeleteUser(recorded(ctx), privileged(), id); err != nil {
 		t.Fatal(err)
 	}
 	shadow, err := store.Get(ctx, id)
@@ -529,7 +538,7 @@ func TestService_LogoutAllSessions(t *testing.T) {
 	id := uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 	dir.PutUser(identity.Person{ID: id, Email: "ada@example.com"})
 	dir.Ops = nil
-	if err := svc.LogoutAllSessions(ctx, privileged(), id); err != nil {
+	if err := svc.LogoutAllSessions(recorded(ctx), privileged(), id); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(dir.Ops, "LogoutAllSessions") {
