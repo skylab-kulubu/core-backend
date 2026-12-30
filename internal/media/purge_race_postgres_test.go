@@ -17,10 +17,34 @@ import (
 // promptly bounds a write that must not wait for a purge.
 const promptly = 5 * time.Second
 
-// expired uploads a current Media the expiry cleanup purges now.
+// linkable is a current Media that mediaLinks[link] takes, with its object: a
+// News cover is a News image, the others take a Media of no purpose.
+func (d mediaDatabase) linkable(t *testing.T, link string) media.Media {
+	t.Helper()
+	if link != "news cover" {
+		return d.withBlob(t, media.PurposeLegacy)
+	}
+	ctx := context.Background()
+	id := uuid.New()
+	key := "images/" + id.String() + ".png"
+	if err := d.blobs.Put(ctx, key, pngDot(), media.BlobMetadata{ContentType: "image/png"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.pool.Exec(ctx, `INSERT INTO media (id, file_name, file_type, file_url, file_size, kind, purpose, status)
+		VALUES ($1, 'a.png', 'image/png', $2, 8, 'IMAGE', $3, 'pending')`, id, key, media.PurposeNewsImage); err != nil {
+		t.Fatal(err)
+	}
+	return d.get(t, id)
+}
+
+// expiredUpload is a current Media the expiry cleanup purges now.
 func (d mediaDatabase) expiredUpload(t *testing.T) media.Media {
 	t.Helper()
-	item := d.withBlob(t, media.PurposeLegacy)
+	return d.expire(t, d.withBlob(t, media.PurposeLegacy))
+}
+
+func (d mediaDatabase) expire(t *testing.T, item media.Media) media.Media {
+	t.Helper()
 	if _, err := d.pool.Exec(context.Background(), `UPDATE media SET expires_at = now() - interval '1 minute' WHERE id = $1`, item.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -110,10 +134,14 @@ func refusedAsNotCurrent(err error) bool {
 // uploader).
 func TestPostgresPurgeHoldsUpNoWriteWhileStorageDeletes(t *testing.T) {
 	db := newMediaDatabase(t)
-	item, other := db.expiredUpload(t), db.withBlob(t, media.PurposeLegacy)
+	item := db.expiredUpload(t)
+	others := map[string]media.Media{}
+	for name := range mediaLinks {
+		others[name] = db.linkable(t, name)
+	}
 
 	purged, err := db.purgeExpiredOne(context.Background(), item, func(key string) error {
-		for name := range mediaLinks {
+		for name, other := range others {
 			if err := db.link(name, other.ID); err != nil {
 				t.Errorf("linking another Media (%s) during the deletion: %v", name, err)
 			}
@@ -133,8 +161,13 @@ func TestPostgresPurgeHoldsUpNoWriteWhileStorageDeletes(t *testing.T) {
 	if err != nil || !purged {
 		t.Fatalf("purged %v, err %v", purged, err)
 	}
-	if !db.purged(t, item) || db.purged(t, other) {
-		t.Fatal("the wrong Media was purged")
+	if !db.purged(t, item) {
+		t.Fatal("not purged")
+	}
+	for name, other := range others {
+		if db.purged(t, other) || db.attachmentCount(t, other.ID) == 0 {
+			t.Errorf("the Media linked during the deletion (%s) was purged or has no Media attachment", name)
+		}
 	}
 }
 
@@ -142,24 +175,25 @@ func TestPostgresPurgeHoldsUpNoWriteWhileStorageDeletes(t *testing.T) {
 // refused at once, and nothing is left pointing at the purged Media.
 func TestPostgresPurgeRefusesEveryNewLinkWhileStorageDeletes(t *testing.T) {
 	db := newMediaDatabase(t)
-	item := db.expiredUpload(t)
-
-	purged, err := db.purgeExpiredOne(context.Background(), item, func(key string) error {
-		for name := range mediaLinks {
-			if err := db.link(name, item.ID); !refusedAsNotCurrent(err) {
-				t.Errorf("linking the Media (%s) during its deletion: %v, want it refused as not current", name, err)
+	for name := range mediaLinks {
+		t.Run(name, func(t *testing.T) {
+			item := db.expire(t, db.linkable(t, name))
+			purged, err := db.purgeExpiredOne(context.Background(), item, func(key string) error {
+				if err := db.link(name, item.ID); !refusedAsNotCurrent(err) {
+					t.Errorf("linking the Media during its deletion: %v, want it refused as not current", err)
+				}
+				if err := db.store.Restore(context.Background(), item.ID); !errors.Is(err, media.ErrPurgeInProgress) {
+					t.Errorf("restore during the deletion: %v", err)
+				}
+				return db.deleteBlob(key)
+			})
+			if err != nil || !purged {
+				t.Fatalf("purged %v, err %v", purged, err)
 			}
-		}
-		if err := db.store.Restore(context.Background(), item.ID); !errors.Is(err, media.ErrPurgeInProgress) {
-			t.Errorf("restore during the deletion: %v", err)
-		}
-		return db.deleteBlob(key)
-	})
-	if err != nil || !purged {
-		t.Fatalf("purged %v, err %v", purged, err)
-	}
-	if !db.purged(t, item) || db.attachmentCount(t, item.ID) != 0 {
-		t.Fatalf("%d Media attachments to the purged Media", db.attachmentCount(t, item.ID))
+			if left := db.attachmentCount(t, item.ID); !db.purged(t, item) || left != 0 {
+				t.Fatalf("%d Media attachments to the purged Media", left)
+			}
+		})
 	}
 }
 
@@ -172,7 +206,7 @@ func TestPostgresPurgeWaitsForALinkBeingWritten(t *testing.T) {
 			t.Run(name+" "+end, func(t *testing.T) {
 				db := newMediaDatabase(t)
 				ctx := context.Background()
-				item := db.expiredUpload(t)
+				item := db.expire(t, db.linkable(t, name))
 				tx, err := db.pool.Begin(ctx)
 				if err != nil {
 					t.Fatal(err)
