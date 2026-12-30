@@ -100,7 +100,11 @@ sky-app):
   is 404.
 - `email` finds a guest Ticket written for it first; failing that, the
   Ticket of the member whose account e-mail it is (primary, or school
-  e-mail), on this Event. Case and spaces do not matter.
+  e-mail), on this Event. Case and spaces do not matter. An active Ticket
+  goes first: when the guest Ticket is cancelled (or on the waiting list)
+  and the member's is active, the member's checks in; `409
+  ticket_cancelled` or `ticket_waitlisted` is the answer only when none of
+  them is active. So for two accounts under one address.
 - With both, the key is used.
 - The key and a member's e-mail need a valid `doorToken` **in every mode**:
   a key without one is `403 door_qr_required`; in `open` mode

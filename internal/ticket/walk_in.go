@@ -276,45 +276,25 @@ func (s *service) WalkIn(ctx context.Context, p authz.Principal, eventID uuid.UU
 
 // walkInTicket is the Ticket of the Event the e-mail holds: the guest
 // Ticket written for it, else the Ticket of the member whose account e-mail
-// (primary, or school when the store reads it) it is.
+// (primary, or school when the store reads it) it is. A guest Ticket that is
+// not active gives way to the member's active one.
 func (s *service) walkInTicket(ctx context.Context, eventID uuid.UUID, email string) (Ticket, bool, error) {
-	t, err := s.tickets.GetByGuestEvent(ctx, email, eventID)
-	if err == nil {
-		return t, true, nil
-	}
-	if !errors.Is(err, ErrNotFound) {
+	guest, err := s.tickets.GetByGuestEvent(ctx, email, eventID)
+	ok := err == nil
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return Ticket{}, false, err
 	}
-	if s.users == nil {
-		return Ticket{}, false, nil
+	if ok && guest.Active() {
+		return guest, true, nil
 	}
-	holders, err := s.users.FindByEmail(ctx, email)
+	member, held, err := s.memberTicketByEmail(ctx, eventID, email)
 	if err != nil {
 		return Ticket{}, false, err
 	}
-	if finder, ok := s.users.(schoolEmailFinder); ok {
-		school, err := finder.FindBySchoolEmail(ctx, email)
-		if err != nil {
-			return Ticket{}, false, err
-		}
-		holders = append(holders, school...)
+	if held && (!ok || member.Active()) {
+		return member, true, nil
 	}
-	seen := map[uuid.UUID]bool{}
-	for _, u := range holders {
-		if seen[u.ID] {
-			continue
-		}
-		seen[u.ID] = true
-		t, err := s.tickets.GetByOwnerEvent(ctx, u.ID, eventID)
-		if errors.Is(err, ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return Ticket{}, false, err
-		}
-		return t, true, nil
-	}
-	return Ticket{}, false, nil
+	return guest, ok, nil
 }
 
 // writeWalkIn reopens the holder's own cancelled Ticket (found), else writes

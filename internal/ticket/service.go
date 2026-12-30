@@ -1212,7 +1212,7 @@ func (s *service) ListByEvent(ctx context.Context, p authz.Principal, eventID uu
 	if err != nil {
 		return nil, err
 	}
-	return s.withEvents(ctx, tickets), nil
+	return s.withVenueAttendance(ctx, s.withEvents(ctx, tickets)), nil
 }
 
 func (s *service) ListByEventStatus(ctx context.Context, p authz.Principal, eventID uuid.UUID, statuses []Status) ([]Ticket, error) {
@@ -1240,7 +1240,31 @@ func (s *service) ListByEventStatus(ctx context.Context, p authz.Principal, even
 	if err != nil {
 		return nil, err
 	}
-	return s.withEvents(ctx, tickets), nil
+	return s.withVenueAttendance(ctx, s.withEvents(ctx, tickets)), nil
+}
+
+// withVenueAttendance says on each Ticket whether its Venue entry is its
+// attendance (Ticket.VenueAttended), read in one query for all of them.
+// When it cannot be read the Tickets go without it (the panel then offers a
+// cancellation the route refuses), and a log line naming nobody says so.
+func (s *service) withVenueAttendance(ctx context.Context, tickets []Ticket) []Ticket {
+	store, ok := s.tickets.(VenueAttendanceStore)
+	if !ok || len(tickets) == 0 {
+		return tickets
+	}
+	ids := make([]uuid.UUID, len(tickets))
+	for i, t := range tickets {
+		ids[i] = t.ID
+	}
+	attended, err := store.VenueAttended(ctx, ids)
+	if err != nil {
+		s.logger.Printf("tickets: venue attendance not read for %d tickets: %v", len(tickets), err)
+		return tickets
+	}
+	for i := range tickets {
+		tickets[i].VenueAttended = attended[tickets[i].ID]
+	}
+	return tickets
 }
 
 func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Ticket, error) {
@@ -1251,7 +1275,7 @@ func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Tic
 	if err := s.readable(ctx, p, t); err != nil {
 		return Ticket{}, err
 	}
-	return s.withEvent(ctx, t), nil
+	return s.withVenueAttendance(ctx, []Ticket{s.withEvent(ctx, t)})[0], nil
 }
 
 func (s *service) GetByUserEvent(ctx context.Context, p authz.Principal, userID, eventID uuid.UUID) (Ticket, error) {
@@ -1645,7 +1669,9 @@ func (s *service) checkInGuest(ctx context.Context, sessionID uuid.UUID, g Guest
 // checkInGuestTicket finds the Ticket of a self check-in on the page: by
 // its access key (any Ticket of the Event, a member's too), or by e-mail: a
 // guest Ticket written for it first, then the Ticket of the member whose
-// account e-mail (primary or school) it is.
+// account e-mail (primary or school) it is. An active Ticket goes before one
+// that is not: a guest Ticket cancelled before the person registered with
+// their account does not turn them away.
 //
 // The key and the member's e-mail need a valid door or attendance token in
 // every mode: GUEST_SELF_CHECKIN_MODE=open keeps only
@@ -1670,16 +1696,27 @@ func (s *service) checkInGuestTicket(ctx context.Context, sessionID, eventID uui
 	if err != nil {
 		return CheckIn{}, err
 	}
+	var found Ticket
+	ok := false
 	for _, t := range listed {
-		if t.EventID == eventID {
-			return s.addSessionCheckIn(ctx, t, sessionID, selfEntry)
+		if t.EventID == eventID && (!ok || t.Active() && !found.Active()) {
+			found, ok = t, true
 		}
 	}
-	if !withToken {
-		// open mode without a token: the guest's e-mail alone, as before.
+	// open mode without a token: the guest's e-mail alone, as before.
+	if withToken && !(ok && found.Active()) {
+		member, held, err := s.memberTicketByEmail(ctx, eventID, email)
+		if err != nil {
+			return CheckIn{}, err
+		}
+		if held && (!ok || member.Active()) {
+			found, ok = member, true
+		}
+	}
+	if !ok {
 		return CheckIn{}, ErrNotFound
 	}
-	return s.checkInMemberByEmail(ctx, sessionID, eventID, email)
+	return s.addSessionCheckIn(ctx, found, sessionID, selfEntry)
 }
 
 // schoolEmailFinder finds active accounts by their school e-mail
@@ -1688,24 +1725,27 @@ type schoolEmailFinder interface {
 	FindBySchoolEmail(ctx context.Context, email string) ([]user.User, error)
 }
 
-// checkInMemberByEmail checks in the member whose account e-mail is email
-// (primary, or school when the store reads it) and who holds a Ticket of
-// the Event; ErrNotFound for anyone else.
-func (s *service) checkInMemberByEmail(ctx context.Context, sessionID, eventID uuid.UUID, email string) (CheckIn, error) {
+// memberTicketByEmail is the Ticket of the Event held by the member whose
+// account e-mail is email (primary, or school when the store reads it): an
+// active one when any of the accounts it finds holds one, else the first
+// found. False for none.
+func (s *service) memberTicketByEmail(ctx context.Context, eventID uuid.UUID, email string) (Ticket, bool, error) {
 	if s.users == nil {
-		return CheckIn{}, ErrNotFound
+		return Ticket{}, false, nil
 	}
 	holders, err := s.users.FindByEmail(ctx, email)
 	if err != nil {
-		return CheckIn{}, err
+		return Ticket{}, false, err
 	}
 	if finder, ok := s.users.(schoolEmailFinder); ok {
 		school, err := finder.FindBySchoolEmail(ctx, email)
 		if err != nil {
-			return CheckIn{}, err
+			return Ticket{}, false, err
 		}
 		holders = append(holders, school...)
 	}
+	var found Ticket
+	ok := false
 	seen := map[uuid.UUID]bool{}
 	for _, u := range holders {
 		if seen[u.ID] {
@@ -1717,11 +1757,16 @@ func (s *service) checkInMemberByEmail(ctx context.Context, sessionID, eventID u
 			continue
 		}
 		if err != nil {
-			return CheckIn{}, err
+			return Ticket{}, false, err
 		}
-		return s.addSessionCheckIn(ctx, t, sessionID, selfEntry)
+		if t.Active() {
+			return t, true, nil
+		}
+		if !ok {
+			found, ok = t, true
+		}
 	}
-	return CheckIn{}, ErrNotFound
+	return found, ok, nil
 }
 
 // registrationLink is where to register for ev while it takes

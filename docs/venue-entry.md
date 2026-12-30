@@ -10,6 +10,10 @@ Event with a live Session a Venue entry is never counted for a certificate
 Venue entry first. On an Event with no live Session the Venue entry is the
 only attendance there is, and the certificate rule counts it
 ([certificate-rule.md](certificate-rule.md), "An Event with no Session").
+The Event's feedback form goes by the same measure
+([event-feedback.md](event-feedback.md)), and so does the refusal to cancel
+a Ticket that attended ([ticket-cancellation.md](ticket-cancellation.md)).
+In core the measure is `event.VenueAttendedSQL`.
 
 ## The door's mode: `entryMode`
 

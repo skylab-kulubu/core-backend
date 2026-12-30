@@ -140,7 +140,7 @@ func (h *FeedbackHandler) SendWith(sender FeedbackSender) *FeedbackHandler {
 // SendEventNow is POST /v1/events/{id}/feedback/send: the Event's own form.
 //
 //	@Summary		Etkinliğin geri bildirim formunu şimdi gönder
-//	@Description	Etkinliğin kendi geri bildirim formunu biletlilere hemen postalar ("Şimdi gönder"). 202: gönderim kuyruğa alındı, recipients kuyruğa giren bilet sayısı. 200 sent false: form zamanlanmış gönderimle ya da elle zaten gönderilmişti. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@Description	Etkinliğin kendi geri bildirim formunu biletlilere hemen postalar ("Şimdi gönder"). 202: gönderim kuyruğa alındı, recipients kuyruğa giren bilet sayısı. 200 sent false: form zamanlanmış gönderimle ya da elle zaten gönderilmişti. Alıcılar yoklaması alınanlar; canlı oturumu olmayan etkinlikte mekân girişi olanlar. Kimse katılmamışsa 409 feedback_no_attendees: gönderilmiş sayılmaz, sonra yeniden denenir. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
 //	@ID				sendEventFeedback
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -152,7 +152,7 @@ func (h *FeedbackHandler) SendWith(sender FeedbackSender) *FeedbackHandler {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
-//	@Failure		409	{object}	openapi.Problem	"Etkinliğin formu yok (feedback_form_missing) ya da gönderilemez: taslak ya da iptal edilmiş etkinlik (feedback_not_sendable)"
+//	@Failure		409	{object}	openapi.Problem	"Etkinliğin formu yok (feedback_form_missing) ya da gönderilemez: taslak ya da iptal edilmiş etkinlik (feedback_not_sendable); ya da kimse katılmadı (feedback_no_attendees)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/feedback/send [post]
 func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
@@ -175,7 +175,7 @@ func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
 // form.
 //
 //	@Summary		Oturumun geri bildirim formunu şimdi gönder
-//	@Description	Oturumun geri bildirim formunu biletlilere hemen postalar ("Şimdi gönder"). 202: gönderim kuyruğa alındı, recipients kuyruğa giren bilet sayısı. 200 sent false: form zamanlanmış gönderimle ya da elle zaten gönderilmişti. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@Description	Oturumun geri bildirim formunu biletlilere hemen postalar ("Şimdi gönder"). 202: gönderim kuyruğa alındı, recipients kuyruğa giren bilet sayısı. 200 sent false: form zamanlanmış gönderimle ya da elle zaten gönderilmişti. Alıcılar oturumda yoklaması alınanlar; kimse yoksa 409 feedback_no_attendees: gönderilmiş sayılmaz, sonra yeniden denenir. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
 //	@ID				sendSessionFeedback
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -187,7 +187,7 @@ func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
-//	@Failure		409	{object}	openapi.Problem	"Oturumun formu yok (feedback_form_missing) ya da gönderilemez: taslak, iptal edilmiş etkinlik ya da oturum (feedback_not_sendable)"
+//	@Failure		409	{object}	openapi.Problem	"Oturumun formu yok (feedback_form_missing) ya da gönderilemez: taslak, iptal edilmiş etkinlik ya da oturum (feedback_not_sendable); ya da kimse katılmadı (feedback_no_attendees)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/sessions/{id}/feedback/send [post]
 func (h *FeedbackHandler) SendSessionNow(c fiber.Ctx) error {
@@ -229,7 +229,8 @@ func (h *FeedbackHandler) sessionTarget(c fiber.Ctx) (p authz.Principal, ev even
 // 202 with the number of Tickets queued, 200 with sent false when the target
 // was sent already (by the schedule or by hand), 409 when it has no form
 // (feedback_form_missing) or may not be sent (feedback_not_sendable: a
-// draft, a cancelled Event or Session).
+// draft, a cancelled Event or Session), or nobody has attended yet
+// (feedback_no_attendees: nothing is recorded, it may be sent later).
 func (h *FeedbackHandler) sendNow(c fiber.Ctx, p authz.Principal, ev event.Event, t feedback.Target) error {
 	if !h.authz.Allow(p, event.AuthzResource(ev, authz.TypeEvent, time.Now()), authz.Update) {
 		return eventError(c, event.ErrForbidden)
@@ -240,6 +241,8 @@ func (h *FeedbackHandler) sendNow(c fiber.Ctx, p authz.Principal, ev event.Event
 		return problemCode(c, fiber.StatusConflict, "Conflict", "feedback_form_missing")
 	case errors.Is(err, feedback.ErrNotSendable):
 		return problemCode(c, fiber.StatusConflict, "Conflict", "feedback_not_sendable")
+	case errors.Is(err, feedback.ErrNobodyCame):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "feedback_no_attendees")
 	case err != nil:
 		return err
 	case !sent:
