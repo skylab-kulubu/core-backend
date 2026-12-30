@@ -74,9 +74,9 @@ func TestPostgresListedEvents(t *testing.T) {
 	exec(`INSERT INTO users (id, email, first_name, last_name) VALUES ($1, 'grace@example.com', 'Grace', 'Hopper')`, member)
 	insert := `INSERT INTO tickets (id, event_id, ticket_type, owner_id, guest_first_name, guest_last_name, guest_email, guest_phone_number, access_key, code)
 		VALUES ($1, $2, $3, $4, '', '', $5, '', $6, $7)`
-	exec(insert, guest, current, "GUEST", nil, "Ada@example.com", "AAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAA")
+	exec(insert, guest, current, "GUEST", nil, "Ada@example.com", "AAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAA")
 	changed("a guest registers", true)
-	exec(insert, uuid.New(), current, "REGISTERED", member, "", "BBBBBBBBBBBBBBBBBBBBBB", "BBBBBBBB")
+	exec(insert, uuid.New(), current, "REGISTERED", member, "", "BBBBBBBBBBBBBBBBBBBBBBBBBB", "BBBBBBBB")
 	changed("a member registers", true)
 	exec(`UPDATE users SET first_name = 'Amazing' WHERE id = $1`, member)
 	changed("a name changes", false)
