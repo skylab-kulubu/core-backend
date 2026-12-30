@@ -27,6 +27,10 @@ Student-card UID is likewise reported here only as `studentCardLinked`;
 
 `PUT` and `PATCH /v1/users/me` accept `firstName`, `lastName`, `linkedin`,
 `university`, `faculty` and `department` and answer with the same view.
+Only what the request changes is written: two requests at the same time that
+change different fields both stay. Keycloak owns the two names: the Account
+Center writes them there first and then here, and a name written here alone goes
+back to Keycloak's within minutes ([user-sync.md](user-sync.md#which-write-wins)).
 
 ## University, faculty and department from the YTÜ login
 

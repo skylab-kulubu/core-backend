@@ -71,8 +71,8 @@ this takes seconds, and a change made in the Keycloak console is found too. A
 repeated or lost event changes nothing. The Primary and the Personal e-mail
 changed together are one notice.
 
-`users.email` does not do instead: a person's next token overwrites it, often
-before the comparison, and the old address would then never be told.
+`users.email` does not do instead: the same pass and a person's next token
+overwrite it before the comparison, and the old address would then never be told.
 
 **An administrator's write** queues its notice after Keycloak took it. The
 database failing there does not undo the change: it is counted (`not_queued`)

@@ -87,7 +87,9 @@ each toggle.
 
 - a core user (`user_id`): a signed-in person consenting for themselves. The
   address is read from `users.email` when it is needed, so it follows an
-  address change and no copy is kept;
+  address change and no copy is kept. The user sync brings a change of the
+  Primary e-mail from Keycloak to that column within minutes
+  ([user-sync.md](user-sync.md#which-write-wins));
 - an address (`email`): the normalized (trimmed, lower-case) address, kept
   only while the grant is open. `email_hmac`, its keyed HMAC-SHA256, stays
   with the row as the proof key after the address is gone.

@@ -1182,8 +1182,7 @@ func main() {
 
 	// The user sync (docs/user-sync.md): every few minutes it pages through
 	// Keycloak's accounts, opens the core row and Sky number of anyone core
-	// has none for, fills a row's blank e-mail and names from Keycloak, and
-	// sends the Welcome mail once to accounts created since
+	// has none for, brings a row's e-mail and names to Keycloak's, and sends the Welcome mail once to accounts created since
 	// WELCOME_MAIL_SINCE. It is the only sender of the Welcome mail; a first
 	// request (JIT) and an admin's new user wake it. One pass at a time across
 	// replicas (a database advisory lock).

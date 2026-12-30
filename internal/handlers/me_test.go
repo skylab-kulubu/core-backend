@@ -327,12 +327,10 @@ func seedOwnPhone(t *testing.T, store user.Store, id uuid.UUID, phone string) {
 	if _, _, err := store.Upsert(t.Context(), user.User{ID: id, Email: "ada@example.com", FirstName: "Ada", LastName: "Lovelace", SkyNumber: "SKY-0000001"}); err != nil {
 		t.Fatal(err)
 	}
-	existing, err := store.Get(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	existing.Phone = phone
-	if _, err := store.UpdateProfile(t.Context(), existing); err != nil {
+	if _, err := store.UpdateProfile(t.Context(), id, func(u *user.User) error {
+		u.Phone = phone
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 }
