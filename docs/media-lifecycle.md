@@ -1362,7 +1362,7 @@ recorded apart.
 
 **A legacy Media gets no expiry by itself**: not when it is uploaded
 (`legacy` has `pending_ttl` `none`), and not when its last Media attachment is
-removed. Skyforms and the CMS upload without a purpose, and so does the admin
+removed. The CMS uploads without a purpose, and so does the admin
 panel's certificate template editor for a picture `certificate_asset` does not
 take (SVG, WebP, or any while private Media is off); a
 legacy Media may still be used outside core by its address (CMS content stores
@@ -1483,8 +1483,8 @@ it as `profile_picture`.
 
 **Transition rule for legacy Media.** A `legacy` Media fits every role but
 an Event's files, videos and video posters, as any Media could be linked
-anywhere before Media purpose. Skyforms and the CMS
-upload without a purpose until they attach their Media. The other rules (linkable, Team media
+anywhere before Media purpose. The CMS
+uploads without a purpose until it attaches its Media. The other rules (linkable, Team media
 library) apply to legacy Media too. The rule ends when purpose-less uploads
 fall to the strict rule. An Event's files and videos
 (`event_file`, `event_video`) came after Media purpose, so no Media was ever

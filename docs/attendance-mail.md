@@ -238,6 +238,5 @@ taken less than an hour before it reached core ([offline-door.md](offline-door.m
   switch; the other two mails stay.
 
 On, both need their types and templates in SkyNotify (skynotify-frontend's
-seed); the summary also needs `ATTENDANCE_MAIL=on`. Only days due after core
-starts with the summary on are told: a restart that falls within the delay
-after an Event's last Session of the day skips that day.
+seed); the summary also needs `ATTENDANCE_MAIL=on`. Only days due after the
+summary was turned on are told; a restart or a release does not skip a day.

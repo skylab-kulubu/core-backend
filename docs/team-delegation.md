@@ -527,7 +527,7 @@ its code; a change is a `team.create`, `team.code` or `team.delete` row.
   name rule ([team-codes.md](team-codes.md)) and must be free everywhere;
   `LIDERLER`, `KOORDINATORLER` and every name that starts like them
   (`LIDERLER-ESKI`) are `422 reserved_name` here for everyone: a Leader
-  group is made only by naming a Leader (review of #227).
+  group is made only by naming a Leader.
   The display names (Turkish required, at most 80 characters each) are
   written as `display_name_tr`/`display_name_en` in the same Keycloak write.
   Answers `201` with the Group.
