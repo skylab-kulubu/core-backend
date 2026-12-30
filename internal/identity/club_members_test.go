@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -451,7 +452,7 @@ func (searchFailsDown) SearchUsers(_ context.Context, query string, _ int) ([]id
 
 // literalSearch searches people as Keycloak does: the text anywhere in the
 // names, the e-mail or the username, lower-cased but not folded ("kivanc"
-// does not find "Kıvanç").
+// does not find "Kıvanç"), with "*" for any run of characters.
 type literalSearch struct{ *identity.Memory }
 
 func (l literalSearch) SearchUsers(ctx context.Context, query string, limit int) ([]identity.Person, error) {
@@ -459,11 +460,15 @@ func (l literalSearch) SearchUsers(ctx context.Context, query string, limit int)
 	if err != nil {
 		return nil, err
 	}
-	needle := strings.ToLower(strings.Trim(query, "*"))
+	parts := strings.Split(strings.ToLower(query), "*")
+	for i := range parts {
+		parts[i] = regexp.QuoteMeta(parts[i])
+	}
+	pattern := regexp.MustCompile("^" + strings.Join(parts, ".*"))
 	var out []identity.Person
 	for _, p := range all {
 		for _, field := range []string{p.FirstName, p.LastName, p.Email, p.Username} {
-			if strings.Contains(strings.ToLower(field), needle) {
+			if pattern.MatchString(strings.ToLower(field)) {
 				out = append(out, p)
 				break
 			}

@@ -645,7 +645,7 @@ roles (`client:role`) the Groups above give it after and before the move;
 
 `q` is at least 3 characters (400 otherwise, checked after the caller is
 allowed). Core's active accounts whose first name, last name or full name
-holds `q`, at most 10, ordered by name, with the address masked
+holds `q` (with or without the Turkish letters), at most 10, ordered by name, with the address masked
 (`a***@example.com`). An address matches only whole: a `q` that is a whole
 address answers only the accounts with that address, unmasked, and a part
 of an address matches nothing, so the mask cannot be read back one letter

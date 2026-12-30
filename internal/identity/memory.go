@@ -449,12 +449,12 @@ func (m *Memory) SearchUsers(_ context.Context, query string, limit int) ([]Pers
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.record("SearchUsers")
-	// Keycloak reads *q* as an infix search; the memory directory always
-	// searches infix.
-	query = strings.Trim(strings.TrimSpace(query), "*")
+	// Keycloak reads *q* as an infix search, and a "*" inside as any run of
+	// characters; the memory directory always searches infix.
+	parts := strings.Split(foldSearch(strings.TrimSpace(query)), "*")
 	out := make([]Person, 0)
 	for _, person := range m.people {
-		if personMatches(person, query) {
+		if slices.ContainsFunc(searchedFields(person), func(field string) bool { return holdsInOrder(foldSearch(field), parts) }) {
 			out = append(out, m.answerLocked(person))
 		}
 	}
@@ -467,6 +467,18 @@ func (m *Memory) SearchUsers(_ context.Context, query string, limit int) ([]Pers
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+// holdsInOrder reports whether text holds the parts one after the other.
+func holdsInOrder(text string, parts []string) bool {
+	for _, part := range parts {
+		i := strings.Index(text, part)
+		if i < 0 {
+			return false
+		}
+		text = text[i+len(part):]
+	}
+	return true
 }
 
 func holdsClientRole(have ClientRole, clientID, role string) bool {
