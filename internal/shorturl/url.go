@@ -108,6 +108,7 @@ const (
 	ReasonAliasInvalid   = "alias_invalid"
 	ReasonAliasReserved  = "alias_reserved"
 	ReasonURLRequired    = "url_required"
+	ReasonURLInvalid     = "url_invalid"
 	ReasonURLOtherForm   = "url_other_form"
 	ReasonDaysOutOfRange = "days_out_of_range"
 	ReasonSubjectInvalid = "token_subject_invalid"

@@ -13,7 +13,7 @@ when the alias leads nowhere:
 | Alias | Caller prefers `text/html` (a browser) | Anyone else |
 |---|---|---|
 | never existed | `404`, page "Bu sayfa yok" | `404` problem JSON, as before |
-| its link is disabled, or it is the old spelling of a disabled link | `410`, page "Bu bağlantının süresi doldu" | `404` problem JSON, as before |
+| its link is disabled, or it is the old spelling of a disabled link | `410`, page "Bu bağlantı kapatıldı" | `404` problem JSON, as before |
 
 "Prefers" is `Accept` negotiation over `application/json`,
 `application/problem+json` and `text/html`, with a tie going to JSON: no
@@ -57,7 +57,8 @@ poster half torn away and its QR's corner on the floor; 410, the same board
 with a new SKYDAYS poster ("tarih: ??", "yakında") pasted over an old ARTLAB
 one whose crossed-out date still shows. Copy: 404 "Bu sayfa yok" / "Afişteki
 bağlantı eksik okunmuş olabilir; QR'ı yeniden okut ya da adresi kontrol
-et."; 410 "Bu bağlantının süresi doldu" / "Etkinlik bitti, bağlantı da
-onunla kapandı; güncel etkinlikler ana sayfada." The torn poster is clipped
+et."; 410 "Bu bağlantı kapatıldı" / "Artık bir yere gitmiyor; güncel
+etkinlikler ana sayfada.", which holds for every link someone deleted: an
+event that ends closes none. The torn poster is clipped
 by an in-page `clipPath` (`url(#…)`), which loads nothing. The page does not
 depend on the skylcn `ErrorScene`.
