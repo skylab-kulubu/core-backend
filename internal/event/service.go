@@ -146,6 +146,9 @@ type service struct {
 	// formAccess tells whether the person may see a form it newly links
 	// (ServiceOptions.FormAccess); nil asks nothing.
 	formAccess FormAccess
+	// openAccount opens the account of a new door staff
+	// (ServiceOptions.OpenAccount); nil opens none.
+	openAccount AccountOpener
 	// audit records the changes of the Co-organizer list in the Team audit
 	// record; nil records none (a test). groups finds the Event's Owner
 	// team's Group, the row's target.
@@ -476,6 +479,9 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in Event) (_ Ev
 			return Event{}, err
 		}
 	}
+	if err := s.openDoorStaff(ctx, in.DoorStaffIDs, nil); err != nil {
+		return Event{}, err
+	}
 	created, err := s.store.Create(ctx, in)
 	if err == nil {
 		s.syncEventForms(ctx, created)
@@ -511,13 +517,17 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 			in.FeedbackFormAlias, in.FeedbackAutoSend = existing.FeedbackFormAlias, existing.FeedbackAutoSend
 		}
 		return in, nil
-	}, true)
+	}, in.DoorStaffIDs, true)
 }
 
 // update writes the Event build makes of the stored one, once p may edit
-// it. syncForms re-binds the Event's form short links after the write.
-func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, build func(existing Event) (Event, error), syncForms bool) (_ Event, err error) {
+// it. doorStaff is the door staff the caller asks for, nil when they name
+// none: new people's accounts are opened first (openNewDoorStaff). syncForms re-binds the Event's form short links after the write.
+func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, build func(existing Event) (Event, error), doorStaff []uuid.UUID, syncForms bool) (_ Event, err error) {
 	defer func() { err = s.shownTo(ctx, &p, err) }()
+	if err := s.openNewDoorStaff(ctx, p, id, doorStaff); err != nil {
+		return Event{}, err
+	}
 	existing, err := s.store.Get(ctx, id)
 	if err != nil {
 		return Event{}, err

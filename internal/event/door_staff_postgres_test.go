@@ -3,6 +3,7 @@ package event_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -15,13 +16,14 @@ func TestCreateRollsBackEventWhenDoorStaffGuardRejects(t *testing.T) {
 	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
 	store := event.NewPostgresStore(pool)
-	eventID := uuid.New()
+	eventID, nobody := uuid.New(), uuid.New()
 	_, err := store.Create(ctx, event.Event{
 		ID: eventID, Name: "Atomic create", Location: "YTÜ", OwnerTeam: "WEBLAB",
-		DoorStaffIDs: []uuid.UUID{uuid.New()},
+		DoorStaffIDs: []uuid.UUID{nobody},
 	})
-	if !errors.Is(err, event.ErrForbidden) {
-		t.Fatalf("create error = %v, want forbidden", err)
+	var refused *event.DoorStaffError
+	if !errors.As(err, &refused) || refused.ID != nobody {
+		t.Fatalf("create error = %v, want the person named", err)
 	}
 	var events, staff int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE id=$1`, eventID).Scan(&events); err != nil {
@@ -52,9 +54,11 @@ func TestUpdateRollsBackEventAndDoorStaffReplacementWhenGuardRejects(t *testing.
 	}
 	changed := created
 	changed.Name = "Should roll back"
-	changed.DoorStaffIDs = []uuid.UUID{uuid.New()}
-	if _, err := store.Update(ctx, changed); !errors.Is(err, event.ErrForbidden) {
-		t.Fatalf("update error = %v, want forbidden", err)
+	nobody := uuid.New()
+	changed.DoorStaffIDs = []uuid.UUID{staffID, nobody}
+	var refused *event.DoorStaffError
+	if _, err := store.Update(ctx, changed); !errors.As(err, &refused) || refused.ID != nobody {
+		t.Fatalf("update error = %v, want the person named", err)
 	}
 	after, err := store.Get(ctx, created.ID)
 	if err != nil {
@@ -62,5 +66,40 @@ func TestUpdateRollsBackEventAndDoorStaffReplacementWhenGuardRejects(t *testing.
 	}
 	if after.Name != "Original" || len(after.DoorStaffIDs) != 1 || after.DoorStaffIDs[0] != staffID {
 		t.Fatalf("rejected update partially committed: %+v", after)
+	}
+}
+
+// A door staff whose account is being erased stays until the erasure takes
+// them off: another change of the Event is written, and the list keeps them.
+func TestUpdateKeepsDoorStaffWhoseAccountIsBeingErased(t *testing.T) {
+	pool := testpostgres.StartMigrated(t)
+	ctx := context.Background()
+	users := user.NewPostgresStore(pool)
+	leaving, staying, added := uuid.New(), uuid.New(), uuid.New()
+	for id, email := range map[uuid.UUID]string{leaving: "leaving@example.test", staying: "staying@example.test", added: "added@example.test"} {
+		if _, _, err := user.NewService(users).Ensure(ctx, id, user.Profile{Email: email}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := event.NewPostgresStore(pool)
+	created, err := store.Create(ctx, event.Event{
+		Name: "Original", Location: "YTÜ", OwnerTeam: "WEBLAB", DoorStaffIDs: []uuid.UUID{leaving, staying},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET account_state = 'deletion_pending' WHERE id = $1`, leaving); err != nil {
+		t.Fatal(err)
+	}
+	changed := created
+	changed.Name = "Renamed"
+	changed.DoorStaffIDs = []uuid.UUID{leaving, added}
+	updated, err := store.Update(ctx, changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Name != "Renamed" || len(updated.DoorStaffIDs) != 2 ||
+		!slices.Contains(updated.DoorStaffIDs, leaving) || !slices.Contains(updated.DoorStaffIDs, added) {
+		t.Fatalf("updated %q %v", updated.Name, updated.DoorStaffIDs)
 	}
 }

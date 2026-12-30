@@ -151,6 +151,7 @@ when the request cannot be decoded. Copying also uses `invalid_id` with
 | 400 | `feedback_mode_invalid` | Creation accepts the feedback modes below. An empty mode defaults to `event`. |
 | 400 | `entry_mode_invalid` | Creation accepts the entry modes below. |
 | 400 | `copy_fields_required` | A copy needs a nonzero `id`, a nonblank `name` and a `startDate`. |
+| 400 | `door_staff_invalid` | On creation, `userId` names a door staff with no active account; `reason` is `inactive_person` ([door-staff.md](door-staff.md)). |
 
 ## Event edits and cancellation
 
@@ -166,6 +167,7 @@ without repeating the submitted value.
 | 400 | `feedback_mode_invalid` | | `feedbackMode` must be `event`, `per_session` or `event_with_sessions` |
 | 400 | `entry_mode_invalid` | | `entryMode` must be `per_session`, `venue` or null (automatic) |
 | 400 | `cancel_reason_too_long` | `max`: 500 | `reason` on cancellation or `cancelReason` on edit exceeds 500 Unicode code points after trimming surrounding whitespace |
+| 400 | `door_staff_invalid` | `userId`, `reason`: `inactive_person` | a person new to `doorStaffIds` has no active account ([door-staff.md](door-staff.md)) |
 
 The fields that reject null with `field_not_nullable` are `ranked`,
 `registrationClosed`, `feedbackMode`, `feedbackAutoSend`,

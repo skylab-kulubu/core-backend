@@ -2014,6 +2014,7 @@ func main() {
 			CoOrganizersWrite: coOrganizersWrite,
 			FormsLinked:       formCollects,
 			FormAccess:        formAccess,
+			OpenAccount:       ticket.AccountOpener(users, dir),
 			Audit:             teamAudit,
 			Groups:            dir,
 		}),

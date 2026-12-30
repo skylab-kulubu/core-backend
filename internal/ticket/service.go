@@ -699,42 +699,16 @@ func (s *service) ApplyForOther(ctx context.Context, p authz.Principal, eventID,
 	return s.applyRegistered(ctx, eventID, userID, Admission{Over: true})
 }
 
+// resolveApplyTarget finds the person a Ticket is added for, and opens
+// core's row for one who never signed in here (openAccount).
 func (s *service) resolveApplyTarget(ctx context.Context, userID uuid.UUID) error {
-	if s.users != nil {
-		if _, err := s.users.Get(ctx, userID); err == nil {
-			return nil
-		} else if !errors.Is(err, user.ErrNotFound) {
-			return err
-		}
-	}
 	people := s.people
 	if people == nil {
 		if p, ok := any(s.teams).(PersonReader); ok {
 			people = p
 		}
 	}
-	if people == nil {
-		return ErrNotFound
-	}
-	person, err := people.GetUser(ctx, userID)
-	if err != nil {
-		if errors.Is(err, identity.ErrNotFound) {
-			return ErrNotFound
-		}
-		return err
-	}
-	if s.users == nil {
-		return nil
-	}
-	_, _, err = user.NewService(s.users).Ensure(ctx, userID, user.Profile{
-		Email:       person.Email,
-		FirstName:   person.FirstName,
-		LastName:    person.LastName,
-		Username:    person.Username,
-		SchoolEmail: person.SchoolEmail,
-		SkyNumber:   person.SkyNumber,
-	})
-	return err
+	return openAccount(ctx, s.users, people, userID)
 }
 
 // applyRegistered writes the member's Ticket on the Event under its
