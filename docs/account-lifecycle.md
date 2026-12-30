@@ -1,6 +1,6 @@
 # Core account lifecycle
 
-User removal is an irreversible lifecycle command, not a synchronous row delete. The authenticated Core API keeps the existing privileged `DELETE /v1/users/{id}` compatibility route, but that route now creates one durable deletion request and changes the local account from `active` to `deletion_pending`. Repeating the command returns the same request and does not create another outbox event.
+User removal is an irreversible lifecycle command, not a synchronous row delete. The authenticated Core API keeps the existing privileged `DELETE /v1/users/{id}` compatibility route, but that route now creates one durable deletion request and changes the local account from `active` to `deletion_pending`. Repeating the command returns the same request and does not create another outbox event. A privileged person's deletion is asked for only by someone in the ADMIN root (403 `privileged_target`), as their account is changed ([user-accounts.md](user-accounts.md#who)); a request that is there already is repeated without that question.
 
 ## States and access guard
 

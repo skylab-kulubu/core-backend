@@ -1843,6 +1843,7 @@ func main() {
 		Membership:            identity.JoinMembershipNotifiers(teamMembership, managementTermsNotifier(terms)),
 		GroupRoles:            groupRolesNotice,
 		PrivilegedRoots:       privilegedRoots,
+		People:                dir,
 		GroupNames:            &groupNames,
 		TeamCodes:             teamcode.NewPostgresLedger(pool),
 		Delegation:            delegation,

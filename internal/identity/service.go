@@ -133,6 +133,7 @@ type service struct {
 	codes                 teamcode.Ledger
 	delegation            *TeamDelegation
 	audit                 teamaudit.Writer
+	guard                 accountGuard
 	directUserRoles       bool
 	roleNotices           bool
 	adminGroups           KeycloakAdminGroups
@@ -183,6 +184,12 @@ type Options struct {
 	// (docs/team-audit.md, "Unverified account"). Nil is
 	// authz.DefaultPrivilegedRoots.
 	PrivilegedRoots []string
+	// People reads a person's Groups and roles in effect for the rule of a
+	// privileged person's account (docs/user-accounts.md), as
+	// UserAccountOptions.People: the directory itself, since one wrapped for
+	// the audit record cannot read the roles (HeldRoleReader) and everyone
+	// then counts as privileged. Nil is the service's directory.
+	People Directory
 	// GroupNames is the Team code rule every Group create and rename passes
 	// (docs/team-codes.md). Nil is the default policy's.
 	GroupNames *teamcode.Rules
@@ -389,6 +396,10 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 	s.codes = registerLedger{s.codes}
 	if s.privilegedRoots == nil {
 		s.privilegedRoots = authz.DefaultPrivilegedRoots()
+	}
+	s.guard = accountGuard{people: options.People, roots: s.privilegedRoots}
+	if s.guard.people == nil {
+		s.guard.people = dir
 	}
 	return s
 }
@@ -1485,6 +1496,9 @@ func (s *service) CreateUser(ctx context.Context, p authz.Principal, in Person) 
 	return created, nil
 }
 
+// LogoutAllSessions ends every session of the person. A privileged
+// person's are ended only by someone in the ADMIN root, as their account is
+// changed (accountGuard); one's own always.
 func (s *service) LogoutAllSessions(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
@@ -1492,9 +1506,19 @@ func (s *service) LogoutAllSessions(ctx context.Context, p authz.Principal, id u
 	if _, err := s.dir.GetUser(ctx, id); err != nil {
 		return err
 	}
+	if p.ID != id.String() {
+		if err := s.guard.privilegedRefusal(ctx, p, id); err != nil {
+			return err
+		}
+	}
 	return s.dir.LogoutAllSessions(ctx, id)
 }
 
+// DeleteUser asks for the person's erasure. A privileged person's is asked
+// for only by someone in the ADMIN root, as their account is changed
+// (accountGuard). A person whose erasure is asked for already is past that
+// decision: a repeat goes on with the same request (a projection that
+// failed), whoever makes it.
 func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	if err := s.allow(p, authz.TypeUser, authz.Delete); err != nil {
 		return err
@@ -1506,6 +1530,15 @@ func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUI
 	}
 	if !s.accountErasureEnabled {
 		return ErrAccountErasureDisabled
+	}
+	state, err := s.users.AttributionState(ctx, id)
+	if err != nil {
+		return err
+	}
+	if state != user.AttributionBlocked {
+		if err := s.erasureRefusal(ctx, p, id); err != nil {
+			return err
+		}
 	}
 	var requestedBy *uuid.UUID
 	if actorID, err := uuid.Parse(p.ID); err == nil {
@@ -1535,6 +1568,19 @@ func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUI
 		return fmt.Errorf("%w: %v", ErrAccountAccessUnavailable, err)
 	}
 	return nil
+}
+
+// erasureRefusal is the guard's refusal of a first erasure request. A
+// person Keycloak does not hold has no Group or role there to protect: core's
+// row is erased as before.
+func (s *service) erasureRefusal(ctx context.Context, p authz.Principal, id uuid.UUID) error {
+	err := s.guard.privilegedRefusal(ctx, p, id)
+	if errors.Is(err, ErrNotFound) {
+		if _, gone := s.dir.GetUser(ctx, id); errors.Is(gone, ErrNotFound) {
+			return nil
+		}
+	}
+	return err
 }
 
 func (s *service) ListPublicTeams(ctx context.Context) ([]PublicTeam, error) {

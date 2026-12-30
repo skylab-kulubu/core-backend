@@ -1476,7 +1476,7 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 // DeleteUser answers DELETE /v1/users/{id}: the account erasure request.
 //
 //	@Summary		Kişiyi sil
-//	@Description	Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Çağıranın kendi hesabı 409 own_account (kendi hesabını Hesap Merkezi'nden siler). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez).
+//	@Description	Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Çağıranın kendi hesabı 409 own_account (kendi hesabını Hesap Merkezi'nden siler). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez); yetkili bir kişi (ADMIN, YK, DK ya da bir yönetim rolü) için isteği yalnız ADMIN kökündeki açar (403 privileged_target), açılmış istek yinelenince bu kural yeniden sorulmaz.
 //	@ID				deleteUser
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1485,7 +1485,7 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 //	@Success		204	"Silme isteği açıldı"
 //	@Failure		400	{object}	openapi.Problem	"id uuid değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yetkili (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
@@ -1509,7 +1509,7 @@ func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 // LogoutAllSessions answers POST /v1/users/{id}/logout.
 //
 //	@Summary		Kişinin oturumlarını kapat
-//	@Description	Kişinin bütün Keycloak oturumlarını sonlandırır. Yetki: users:manage.
+//	@Description	Kişinin bütün Keycloak oturumlarını sonlandırır. Yetki: users:manage; yetkili bir kişinin (ADMIN, YK, DK ya da bir yönetim rolü) oturumlarını yalnız ADMIN kökündeki kapatır (403 privileged_target). Çağıranın kendi oturumlarında bu kural aranmaz.
 //	@ID				logoutUser
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1518,7 +1518,7 @@ func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 //	@Success		204	"Oturumlar kapandı"
 //	@Failure		400	{object}	openapi.Problem	"id uuid değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yetkili (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/users/{id}/logout [post]
@@ -1532,7 +1532,7 @@ func (h *IdentityHandler) LogoutAllSessions(c fiber.Ctx) error {
 		return badID(c, "id")
 	}
 	if err := h.svc.LogoutAllSessions(c.Context(), p, id); err != nil {
-		return identityError(c, err)
+		return accountProblem(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
 }
