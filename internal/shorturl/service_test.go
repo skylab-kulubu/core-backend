@@ -357,3 +357,68 @@ func TestService_PrivilegedListsHits(t *testing.T) {
 		t.Fatalf("hits %+v", hits)
 	}
 }
+
+// A link goes to a web address and to nothing else: a printed code for
+// anything else could not be put right.
+func TestService_TargetIsAWebAddress(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc := NewService(NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()))
+	owner := authz.Principal{ID: uuid.NewString(), Roles: []string{"url:access"}}
+	for given, want := range map[string]string{
+		"https://forms.yildizskylab.com/a?b=c#d": "https://forms.yildizskylab.com/a?b=c#d",
+		"  http://example.com  ":                 "http://example.com",
+		"HTTP://Example.com/Yol":                 "http://Example.com/Yol",
+		"example.com":                            "https://example.com",
+		"example.com:8080/yol":                   "https://example.com:8080/yol",
+		"example.com/?next=http://a.com":         "https://example.com/?next=http://a.com",
+		"https://yıldız.example/şenlik":          "https://yıldız.example/şenlik",
+		"https://ad:sifre@example.com/":          "https://ad:sifre@example.com/",
+		"http://localhost:3000/form":             "http://localhost:3000/form",
+		"http://[2001:db8::1]/":                  "http://[2001:db8::1]/",
+		"https://site.com/100%":                  "https://site.com/100%",
+		"site.com/%zz/a%20b?q=100%#%":            "https://site.com/%zz/a%20b?q=100%#%",
+	} {
+		link, err := svc.Create(ctx, owner, given, "")
+		if err != nil || link.URL != want {
+			t.Errorf("%q goes to %q, %v; want %q", given, link.URL, err, want)
+		}
+	}
+	for _, given := range []string{
+		"etkinlik formu", "etkinlik", "mailto:a@b.com", "a@b.com", "tel:+902120000000",
+		"javascript:alert(1)", "ftp://example.com/x", "https://", "https:///yol", "https:/example.com",
+		"https://etkinlik formu", "https://.", "https://example.com\n/x",
+		"100%", "https://site%.com/",
+	} {
+		_, err := svc.Create(ctx, owner, given, "")
+		var invalid *InvalidError
+		if !errors.As(err, &invalid) || invalid.Reason != ReasonURLInvalid {
+			t.Errorf("%q: %v, want %s", given, err, ReasonURLInvalid)
+		}
+	}
+}
+
+// A link made before its target was checked keeps working and can still be
+// renamed, with the target sent back as it is; a new target is checked.
+func TestService_OldTargetSurvivesARename(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := NewMemoryStore()
+	svc := NewService(store, authz.NewAuthorizer(authz.DefaultPolicy()))
+	id := uuid.New()
+	owner := authz.Principal{ID: id.String(), Roles: []string{"url:access"}}
+	old, err := store.Create(ctx, URL{Alias: "eski", URL: "https://intranet/form", CreatedBy: &id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed, err := svc.Update(ctx, owner, old.ID, old.URL, "yeni")
+	if err != nil || renamed.Alias != "yeni" || renamed.URL != old.URL {
+		t.Fatalf("renamed to %+v, %v", renamed, err)
+	}
+	if hop, err := svc.Redirect(ctx, "eski", Hit{}); err != nil || hop.URL != old.URL {
+		t.Fatalf("the old name goes to %q, %v", hop.URL, err)
+	}
+	if _, err := svc.Update(ctx, owner, old.ID, "https://baska", ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a new target is not checked: %v", err)
+	}
+}

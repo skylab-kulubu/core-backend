@@ -714,7 +714,7 @@ and [news-workflow.md](news-workflow.md).
 
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
-| 400 | `short_url_invalid` | `reason`: `alias_invalid` (a character or length an alias cannot have), `alias_reserved` (a path skyl.app keeps for itself), `url_required`, `url_other_form` (a form's link that does not lead to the form), `days_out_of_range`, `token_subject_invalid` (a service account's own list) | the link cannot be written, or read, like this |
+| 400 | `short_url_invalid` | `reason`: `alias_invalid` (a character or length an alias cannot have), `alias_reserved` (a path skyl.app keeps for itself), `url_required`, `url_invalid` (not an http(s) address with a host), `url_other_form` (a form's link that does not lead to the form), `days_out_of_range`, `token_subject_invalid` (a service account's own list) | the link cannot be written, or read, like this |
 | 400 | `qr_content_invalid` | | the link with its tags cannot be drawn as a QR code |
 | 401 | `account_blocked` | | a signed-in click, or the caller, whose account is blocked or being deleted (`WWW-Authenticate`) |
 | 409 | `slug_taken` | | another link has, or had, the alias |

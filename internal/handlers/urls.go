@@ -417,7 +417,7 @@ func withSource(items []shorturl.URL, source string) []shorturl.URL {
 // Create is POST /v1/urls: a personal short link.
 //
 //	@Summary		Kısa bağlantı oluştur
-//	@Description	Kişinin kendi kısa bağlantısı. url şemasızsa https:// eklenir. alias boşsa rastgele 8 karakter; verilirse harf ya da rakamla başlar, en çok 64 karakter (harf, rakam, _ ve -), ayrılmış adlar (v1, health, go, urls, api, docs, c) ve başka bağlantının adı ya da eski adı alınamaz. Yetki: url:create ya da url:access, ya da ADMIN ya da YK grubu.
+//	@Description	Kişinin kendi kısa bağlantısı. url bir http ya da https adresi olmalı; şemasızsa https:// eklenir, adres değilse 400 (short_url_invalid, reason url_invalid). alias boşsa rastgele 8 karakter; verilirse harf ya da rakamla başlar, en çok 64 karakter (harf, rakam, _ ve -), ayrılmış adlar (v1, health, go, urls, api, docs, c) ve başka bağlantının adı ya da eski adı alınamaz. Yetki: url:create ya da url:access, ya da ADMIN ya da YK grubu.
 //	@ID				createShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -628,7 +628,7 @@ func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 // Update is PATCH /v1/urls/{id}: another target or alias.
 //
 //	@Summary		Kısa bağlantıyı değiştir
-//	@Description	Bağlantının hedefini (url, şemasızsa https:// eklenir) ve takma adını (alias) değiştirir; boş alan değişmez. Eski takma ad bu bağlantıya ayrılmış kalır. Bir formun bağlantısının hedefi ya da adı buradan değişmez: 409 managed (Forms'tan ya da etkinlikten değişir). Haberin ortak bağlantısınınki de değişmez; hedefi haberin sayfasını kendisi izler. Yetki: kendi bağlantısında url:update ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@Description	Bağlantının hedefini (url: http ya da https adresi, şemasızsa https:// eklenir) ve takma adını (alias) değiştirir; boş alan değişmez. Eski takma ad bu bağlantıya ayrılmış kalır. Bir formun bağlantısının hedefi ya da adı buradan değişmez: 409 managed (Forms'tan ya da etkinlikten değişir). Haberin ortak bağlantısınınki de değişmez; hedefi haberin sayfasını kendisi izler. Yetki: kendi bağlantısında url:update ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
 //	@ID				updateShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
