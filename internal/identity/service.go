@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -133,6 +135,7 @@ type service struct {
 	codes                 teamcode.Ledger
 	delegation            *TeamDelegation
 	audit                 teamaudit.Writer
+	guard                 *accountGuard
 	directUserRoles       bool
 	roleNotices           bool
 	adminGroups           KeycloakAdminGroups
@@ -183,6 +186,12 @@ type Options struct {
 	// (docs/team-audit.md, "Unverified account"). Nil is
 	// authz.DefaultPrivilegedRoots.
 	PrivilegedRoots []string
+	// People reads a person's Groups and roles in effect for the rule of a
+	// privileged person's account (docs/user-accounts.md), as
+	// UserAccountOptions.People: the directory itself, since one wrapped for
+	// the audit record cannot read the roles (HeldRoleReader) and everyone
+	// then counts as privileged. Nil is the service's directory.
+	People Directory
 	// GroupNames is the Team code rule every Group create and rename passes
 	// (docs/team-codes.md). Nil is the default policy's.
 	GroupNames *teamcode.Rules
@@ -390,6 +399,11 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 	if s.privilegedRoots == nil {
 		s.privilegedRoots = authz.DefaultPrivilegedRoots()
 	}
+	people := options.People
+	if people == nil {
+		people = dir
+	}
+	s.guard = newAccountGuard(people, s.privilegedRoots, s.audit, s.now, log.Printf)
 	return s
 }
 
@@ -939,20 +953,13 @@ func (s *service) ListUsers(ctx context.Context, p authz.Principal, q string, se
 		}
 		return projectPeople(people, full), nil
 	}
+	if q != "" {
+		people, err := s.searchUsers(ctx, q, full)
+		return projectPeople(people, full), err
+	}
 	people, err := s.dir.ListUsers(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if q != "" {
-		if full {
-			people, err = s.mergeUserSearch(ctx, people, q)
-		} else {
-			people, err = s.overlayShadow(ctx, people)
-			if err == nil {
-				people = safePeopleSearch(people, q)
-			}
-		}
-		return projectPeople(people, full), err
 	}
 	if !full {
 		people, err = s.overlayShadow(ctx, people)
@@ -1030,16 +1037,6 @@ func projectPeople(people []Person, full bool) []Person {
 			}
 		}
 		out = append(out, activePerson(person))
-	}
-	return out
-}
-
-func safePeopleSearch(people []Person, query string) []Person {
-	out := make([]Person, 0, len(people))
-	for _, person := range people {
-		if safePersonMatches(person, query) {
-			out = append(out, person)
-		}
 	}
 	return out
 }
@@ -1336,7 +1333,8 @@ func roleDiff(before, after []ClientRole) (added, removed []ClientRole) {
 }
 
 // AddUserExtraRole gives the role to the person directly, with a user.roles
-// row in the Team audit record. A role rule's refusal is a denied row.
+// row in the Team audit record. A role rule's refusal is a denied row, and so
+// is directRoleRefusal's.
 func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error {
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
@@ -1366,12 +1364,16 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if held, err := s.holdsDirectly(ctx, id, role); err == nil && held {
 		return nil
 	}
+	if err := s.directRoleRefusal(ctx, p, person, r); err != nil {
+		return err
+	}
 	ctx = roleChangeOf(s.givingRole(ctx, id, role), person)
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
 }
 
 // RemoveUserExtraRole takes the role off the person, with its user.roles
-// row. A role the person's Groups carry stays.
+// row. A role the person's Groups carry stays. One's own role one may always
+// give up; anyone else's follows directRoleRefusal.
 func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error {
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
@@ -1389,10 +1391,34 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 		Action: teamaudit.ActionUserRoles, TargetUserID: id,
 		Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})},
 	}
-	// Unread, the account is taken for a person: the write is what matters.
-	person, _ := s.dir.GetUser(ctx, id)
+	// ADMIN's change does not wait for the read: unread, the account is taken
+	// for a person, who is told. Anyone else's stops with it.
+	person, err := s.dir.GetUser(ctx, id)
+	if p.ID != id.String() && !s.guard.callerIsAdmin(p) {
+		if err != nil {
+			return err
+		}
+		if err := s.directRoleRefusal(ctx, p, person, r); err != nil {
+			return err
+		}
+	}
 	ctx = roleChangeOf(ctx, person)
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
+}
+
+// directRoleRefusal is the guard's refusal of a change of the person's direct
+// roles, with its denied row: a privileged person's are changed only by
+// someone in the ADMIN root (403 privileged_target), and so are a client's
+// service account's, which its product works with (403 service_account).
+func (s *service) directRoleRefusal(ctx context.Context, p authz.Principal, person Person, r teamaudit.Record) error {
+	if s.guard.callerIsAdmin(p) {
+		return nil
+	}
+	if person.IsServiceAccount() {
+		s.guard.denyRecord(ctx, r, AccountServiceAccount)
+		return accountError(403, AccountServiceAccount)
+	}
+	return s.guard.recordRefusal(ctx, p, r)
 }
 
 // holdsDirectly reports whether the person holds role directly. The two
@@ -1485,47 +1511,70 @@ func (s *service) CreateUser(ctx context.Context, p authz.Principal, in Person) 
 	return created, nil
 }
 
+// LogoutAllSessions ends every session of the person. A privileged
+// person's are ended only by someone in the ADMIN root, as their account is
+// changed (accountGuard); one's own always. It is recorded, and a refusal of
+// the caller too (user.logout).
 func (s *service) LogoutAllSessions(ctx context.Context, p authz.Principal, id uuid.UUID) error {
+	const action = teamaudit.ActionUserLogout
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
+		s.guard.deny(ctx, p, id, action, "forbidden")
 		return err
 	}
 	if _, err := s.dir.GetUser(ctx, id); err != nil {
 		return err
 	}
-	return s.dir.LogoutAllSessions(ctx, id)
+	if p.ID != id.String() {
+		if err := s.guard.privilegedRefusal(ctx, p, id, action); err != nil {
+			return err
+		}
+	}
+	return s.guard.write(ctx, id, action, nil, nil, func() error {
+		return s.dir.LogoutAllSessions(ctx, id)
+	})
 }
 
+// DeleteUser asks for the person's erasure. A privileged person's is asked
+// for only by someone in the ADMIN root, as their account is changed
+// (accountGuard). A person whose erasure is asked for already is past that
+// decision: a repeat goes on with the same request (a projection that
+// failed), whoever makes it. A client's service account is no person to
+// erase: service_account, ADMIN's request too. Each request is recorded, and a refusal of the
+// caller too (user.delete); the row is about the request, which stands
+// whether or not its projection succeeds.
 func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUID) error {
+	const action = teamaudit.ActionUserDelete
 	if err := s.allow(p, authz.TypeUser, authz.Delete); err != nil {
+		s.guard.deny(ctx, p, id, action, "forbidden")
 		return err
 	}
 	// The caller's own account is erased from the Account center, as the
 	// other account writes refuse it (own_account).
 	if p.ID == id.String() {
+		s.guard.deny(ctx, p, id, action, AccountOwn)
 		return accountError(409, AccountOwn)
 	}
 	if !s.accountErasureEnabled {
 		return ErrAccountErasureDisabled
 	}
+	state, err := s.users.AttributionState(ctx, id)
+	if err != nil {
+		return err
+	}
+	if state != user.AttributionBlocked {
+		if err := s.erasureRefusal(ctx, p, id, action); err != nil {
+			return err
+		}
+	}
 	var requestedBy *uuid.UUID
 	if actorID, err := uuid.Parse(p.ID); err == nil {
 		requestedBy = &actorID
 	}
-	request, err := s.users.RequestDeletion(ctx, id, requestedBy)
-	if errors.Is(err, user.ErrNotFound) {
-		person, directoryErr := s.dir.GetUser(ctx, id)
-		if directoryErr != nil {
-			return directoryErr
-		}
-		if _, _, ensureErr := s.assign.Ensure(ctx, id, user.Profile{
-			Email: person.Email, FirstName: person.FirstName, LastName: person.LastName,
-			Username: person.Username, SchoolEmail: person.SchoolEmail, SkyNumber: person.SkyNumber,
-		}); ensureErr != nil {
-			return ensureErr
-		}
-		request, err = s.users.RequestDeletion(ctx, id, requestedBy)
-	}
-	if err != nil {
+	var request user.DeletionRequest
+	if err := s.guard.write(ctx, id, action, nil, nil, func() (err error) {
+		request, err = s.requestDeletion(ctx, id, requestedBy)
+		return err
+	}); err != nil {
 		return err
 	}
 	if s.accessProjector == nil {
@@ -1535,6 +1584,44 @@ func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUI
 		return fmt.Errorf("%w: %v", ErrAccountAccessUnavailable, err)
 	}
 	return nil
+}
+
+// requestDeletion opens the erasure request, or returns the one that is
+// there. A person core has no row of gets one first, from Keycloak's.
+func (s *service) requestDeletion(ctx context.Context, id uuid.UUID, requestedBy *uuid.UUID) (user.DeletionRequest, error) {
+	request, err := s.users.RequestDeletion(ctx, id, requestedBy)
+	if !errors.Is(err, user.ErrNotFound) {
+		return request, err
+	}
+	person, err := s.dir.GetUser(ctx, id)
+	if err != nil {
+		return user.DeletionRequest{}, err
+	}
+	if _, _, err := s.assign.Ensure(ctx, id, user.Profile{
+		Email: person.Email, FirstName: person.FirstName, LastName: person.LastName,
+		Username: person.Username, SchoolEmail: person.SchoolEmail, SkyNumber: person.SkyNumber,
+	}); err != nil {
+		return user.DeletionRequest{}, err
+	}
+	return s.users.RequestDeletion(ctx, id, requestedBy)
+}
+
+// erasureRefusal is why a first erasure request is refused: the account is a
+// client's service account, or the guard's privileged_target. A person
+// Keycloak does not hold has no Group or role there to protect: core's row is
+// erased as before.
+func (s *service) erasureRefusal(ctx context.Context, p authz.Principal, id uuid.UUID, action teamaudit.Action) error {
+	person, err := s.dir.GetUser(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if person.IsServiceAccount() {
+		return accountError(409, AccountServiceAccount)
+	}
+	return s.guard.privilegedRefusal(ctx, p, id, action)
 }
 
 func (s *service) ListPublicTeams(ctx context.Context) ([]PublicTeam, error) {
@@ -1885,40 +1972,65 @@ func (s *service) overlayShadow(ctx context.Context, people []Person) ([]Person,
 	return out, nil
 }
 
-func (s *service) mergeUserSearch(ctx context.Context, people []Person, q string) ([]Person, error) {
-	people, err := s.overlayShadow(ctx, people)
+// userSearchKeycloakLimit is how many people a people search takes from
+// Keycloak's search.
+const userSearchKeycloakLimit = 500
+
+// searchUsers answers GET /v1/users?q=: the people core holds a row for from
+// core's own search, and from one Keycloak search those it cannot find: a
+// person core has no row for yet (just signed up, or disabled before core
+// knew them), and one whose row is behind Keycloak's e-mail or username. The
+// realm is never read whole. Keycloak does not fold, so it is asked with a
+// wider pattern (keycloakFoldedInfix) and its people are matched here; past
+// its first userSearchKeycloakLimit a person without a row is found by a
+// longer query. Core's names, and Keycloak's e-mail and username, are the
+// ones answered. Not full (a caller without ReadFull): matched by the e-mail
+// and the names alone, the fields such a caller sees. People who are erased
+// or being erased are left out. A failed read is an error, never a shorter
+// list.
+func (s *service) searchUsers(ctx context.Context, q string, full bool) ([]Person, error) {
+	rows, err := s.users.Search(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Person, 0)
-	seen := map[uuid.UUID]int{}
-	for _, person := range people {
-		if !personMatches(person, q) {
-			continue
-		}
-		seen[person.ID] = len(out)
-		out = append(out, person)
-	}
-	found, err := s.users.Search(ctx, q)
+	found, err := s.dir.SearchUsers(ctx, keycloakFoldedInfix(q), userSearchKeycloakLimit)
 	if err != nil {
 		return nil, err
 	}
-	for _, u := range found {
-		person := personFromUser(u)
-		if i, ok := seen[u.ID]; ok {
-			out[i].FirstName = person.FirstName
-			out[i].LastName = person.LastName
-			if person.SchoolEmail != "" {
-				out[i].SchoolEmail = person.SchoolEmail
-			}
-			if person.SkyNumber != "" {
-				out[i].SkyNumber = person.SkyNumber
-			}
-			out[i].ProfilePictureURL, out[i].ProfilePictureSizes = person.ProfilePictureURL, person.ProfilePictureSizes
+	ids := make([]uuid.UUID, 0, len(found))
+	for _, person := range found {
+		ids = append(ids, person.ID)
+	}
+	accounts, err := s.users.Accounts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Person, 0, len(rows))
+	at := make(map[uuid.UUID]int, len(rows))
+	for _, u := range rows {
+		at[u.ID] = len(out)
+		out = append(out, personFromUser(u))
+	}
+	for _, person := range found {
+		account := accounts[person.ID]
+		if person.ID == uuid.Nil || account.Blocked {
 			continue
 		}
-		seen[u.ID] = len(out)
-		out = append(out, person)
+		if i, ok := at[person.ID]; ok {
+			out[i].Email = cmp.Or(person.Email, out[i].Email)
+			out[i].Username = cmp.Or(person.Username, out[i].Username)
+			continue
+		}
+		if account.Stored {
+			person = withProfilePicture(overlayPerson(person, account.User), account.User)
+		}
+		if personMatches(person, q) {
+			at[person.ID] = len(out)
+			out = append(out, person)
+		}
+	}
+	if !full {
+		out = slices.DeleteFunc(out, func(person Person) bool { return !safePersonMatches(person, q) })
 	}
 	return out, nil
 }
@@ -2089,17 +2201,31 @@ func keycloakInfix(q string) string {
 	return "*" + longest + "*"
 }
 
-func personMatches(p Person, q string) bool {
-	n := foldSearch(q)
-	for _, f := range []string{
-		p.Email, p.FirstName, p.LastName, p.Username, p.SchoolEmail, p.SkyNumber,
-		strings.TrimSpace(p.FirstName + " " + p.LastName),
-	} {
-		if strings.Contains(foldSearch(f), n) {
-			return true
+// keycloakFoldedInfix is keycloakInfix for a search that must find a name
+// however its Turkish letters were typed: the word of q with the most
+// letters of one spelling, as user.FoldPattern.
+func keycloakFoldedInfix(q string) string {
+	best, most := "*", 0
+	for _, word := range strings.Fields(q) {
+		pattern := user.FoldPattern(word)
+		if n := utf8.RuneCountInString(strings.ReplaceAll(pattern, "*", "")); n > most {
+			best, most = pattern, n
 		}
 	}
-	return false
+	return best
+}
+
+func personMatches(p Person, q string) bool {
+	n := foldSearch(q)
+	return slices.ContainsFunc(searchedFields(p), func(f string) bool { return strings.Contains(foldSearch(f), n) })
+}
+
+// searchedFields are the fields a caller who reads people whole searches.
+func searchedFields(p Person) []string {
+	return []string{
+		p.Email, p.FirstName, p.LastName, p.Username, p.SchoolEmail, p.SkyNumber,
+		strings.TrimSpace(p.FirstName + " " + p.LastName),
+	}
 }
 
 func personFromUser(u user.User) Person {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,16 +33,24 @@ type Service interface {
 	Sync(ctx context.Context, p authz.Principal, eventID uuid.UUID, ticketIDs []uuid.UUID) (Result, error)
 }
 
+// Users is what the lists read of the people (user.PostgresStore).
+type Users interface {
+	Get(ctx context.Context, id uuid.UUID) (user.User, error)
+	// ErasingAddresses are those of addresses that an account being erased
+	// holds, trimmed and lower case.
+	ErasingAddresses(ctx context.Context, addresses []string) ([]string, error)
+}
+
 type service struct {
 	events    event.Store
 	tickets   ticket.Store
-	users     user.Store
+	users     Users
 	lists     mail.Lists
 	authz     authz.Authorizer
 	snapshots SnapshotStore
 }
 
-func New(events event.Store, tickets ticket.Store, users user.Store, lists mail.Lists, az authz.Authorizer, snapshots ...SnapshotStore) Service {
+func New(events event.Store, tickets ticket.Store, users Users, lists mail.Lists, az authz.Authorizer, snapshots ...SnapshotStore) Service {
 	var snapshotStore SnapshotStore
 	if len(snapshots) > 0 {
 		snapshotStore = snapshots[0]
@@ -76,9 +85,56 @@ func (s *service) Sync(ctx context.Context, p authz.Principal, eventID uuid.UUID
 			s.authz.Allow(p, event.AuthzResource(ev, authz.TypeTicket, now), authz.Assign)) {
 		return Result{}, ErrForbidden
 	}
-	rows, err := s.tickets.ListByEvent(ctx, eventID)
+	want, err := s.recipients(ctx, eventID, ticketIDs)
 	if err != nil {
 		return Result{}, err
+	}
+	name := ListName(ev.OwnerTeam, ev.Name)
+	var listID uuid.UUID
+	if ticketIDs != nil {
+		if len(want) == 0 {
+			return Result{}, ErrNoRecipients
+		}
+		if s.snapshots == nil {
+			return Result{}, ErrUnavailable
+		}
+		name = fmt.Sprintf("%s · Seçili %d · %s", name, len(want), time.Now().Format("2006-01-02 15:04"))
+		listID, err = s.lists.CreateList(ctx, name)
+		if err == nil {
+			err = s.snapshots.Track(ctx, Snapshot{
+				MailListID: listID,
+				EventID:    ev.ID,
+				ExpiresAt:  time.Now().UTC().Add(SnapshotRetention),
+			})
+			if err != nil {
+				if cleanupErr := s.lists.DeleteList(ctx, listID); cleanupErr != nil && !errors.Is(cleanupErr, mail.ErrListNotFound) {
+					err = errors.Join(err, cleanupErr)
+				}
+			}
+		}
+		if err == nil {
+			err = s.add(ctx, listID, want)
+		}
+	} else {
+		listID, err = s.ensureList(ctx, ev, name)
+		if err == nil {
+			want, err = s.mirror(ctx, eventID, listID, want)
+		}
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{MailListID: listID, Name: name, RecipientCount: len(want)}, nil
+}
+
+// recipients is who holds an active Ticket of the Event now, or one of the
+// Tickets named. An account that is not active (being erased, erased) is
+// left out, as in the Event's other mails, and so is a guest Ticket under its
+// address: SkyNotify erases the person too, and a sync may not put them back.
+func (s *service) recipients(ctx context.Context, eventID uuid.UUID, ticketIDs []uuid.UUID) ([]Recipient, error) {
+	rows, err := s.tickets.ListByEvent(ctx, eventID)
+	if err != nil {
+		return nil, err
 	}
 	if ticketIDs != nil {
 		selected := make(map[uuid.UUID]struct{}, len(ticketIDs))
@@ -103,72 +159,128 @@ func (s *service) Sync(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		}
 		u, err := s.users.Get(ctx, *row.OwnerID)
 		if err != nil {
-			if errors.Is(err, user.ErrNotFound) {
+			if errors.Is(err, user.ErrNotFound) || errors.Is(err, user.ErrAccountBlocked) {
 				continue
 			}
-			return Result{}, err
+			return nil, err
 		}
-		people[u.ID] = u
+		if u.AccountState == user.AccountActive {
+			people[u.ID] = u
+		}
 	}
-	want := RecipientsFromTickets(rows, people)
-	name := ListName(ev.OwnerTeam, ev.Name)
-	var listID uuid.UUID
-	var have []mail.ListRecipient
-	if ticketIDs != nil {
-		if len(want) == 0 {
-			return Result{}, ErrNoRecipients
+	var guests []string
+	for _, row := range rows {
+		if row.TicketType == ticket.Guest {
+			guests = append(guests, normalAddress(row.GuestEmail))
 		}
-		if s.snapshots == nil {
-			return Result{}, ErrUnavailable
+	}
+	if len(guests) > 0 {
+		erasing, err := s.users.ErasingAddresses(ctx, guests)
+		if err != nil {
+			return nil, err
 		}
-		name = fmt.Sprintf("%s · Seçili %d · %s", name, len(want), time.Now().Format("2006-01-02 15:04"))
-		listID, err = s.lists.CreateList(ctx, name)
-		if err == nil {
-			err = s.snapshots.Track(ctx, Snapshot{
-				MailListID: listID,
-				EventID:    ev.ID,
-				ExpiresAt:  time.Now().UTC().Add(SnapshotRetention),
-			})
-			if err != nil {
-				if cleanupErr := s.lists.DeleteList(ctx, listID); cleanupErr != nil && !errors.Is(cleanupErr, mail.ErrListNotFound) {
-					err = errors.Join(err, cleanupErr)
+		rows = slices.DeleteFunc(rows, func(row ticket.Ticket) bool {
+			if row.TicketType != ticket.Guest {
+				return false
+			}
+			if row.OwnerID != nil {
+				// Linked to an account (docs/guest-account-links.md).
+				if _, active := people[*row.OwnerID]; !active {
+					return true
 				}
 			}
-		}
-	} else {
-		listID, err = s.ensureList(ctx, ev, name)
-		if err == nil {
-			have, err = s.lists.Recipients(ctx, listID)
-		}
+			return slices.Contains(erasing, normalAddress(row.GuestEmail))
+		})
 	}
+	return RecipientsFromTickets(rows, people), nil
+}
+
+func normalAddress(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// mirrorRounds bounds how often mirror starts over while the Tickets keep
+// changing under it.
+const mirrorRounds = 3
+
+// mirror makes the Event's list hold want and nobody else, then reads the
+// Tickets again: when they changed meanwhile it starts over with who holds
+// one now. So of two that write the same list at once (the panel's request on
+// one replica, the Keeper on another), the one that read the older Tickets
+// puts right what it undid. It answers who the list holds.
+func (s *service) mirror(ctx context.Context, eventID, listID uuid.UUID, want []Recipient) ([]Recipient, error) {
+	for round := 1; ; round++ {
+		if err := s.replace(ctx, listID, want); err != nil {
+			return nil, err
+		}
+		if round == mirrorRounds {
+			return want, nil
+		}
+		now, err := s.recipients(ctx, eventID, nil)
+		if err != nil {
+			return nil, err
+		}
+		if sameAddresses(now, want) {
+			return want, nil
+		}
+		want = now
+	}
+}
+
+// replace takes off the list who is not in want and adds who is missing.
+func (s *service) replace(ctx context.Context, listID uuid.UUID, want []Recipient) error {
+	have, err := s.lists.Recipients(ctx, listID)
 	if err != nil {
-		return Result{}, err
+		return err
 	}
-	wanted := map[string]Recipient{}
+	wanted := make(map[string]struct{}, len(want))
 	for _, r := range want {
-		wanted[r.Email] = r
+		wanted[r.Email] = struct{}{}
 	}
-	haveByEmail := map[string]mail.ListRecipient{}
-	if ticketIDs == nil {
-		for _, r := range have {
-			email := strings.ToLower(strings.TrimSpace(r.Email))
-			haveByEmail[email] = r
-			if _, ok := wanted[email]; !ok {
-				if err := s.lists.RemoveRecipient(ctx, listID, r.ID); err != nil {
-					return Result{}, err
-				}
+	held := make(map[string]struct{}, len(have))
+	for _, r := range have {
+		email := strings.ToLower(strings.TrimSpace(r.Email))
+		held[email] = struct{}{}
+		if _, ok := wanted[email]; !ok {
+			if err := s.lists.RemoveRecipient(ctx, listID, r.ID); err != nil {
+				return err
 			}
 		}
 	}
+	missing := make([]Recipient, 0, len(want))
 	for _, r := range want {
-		if _, ok := haveByEmail[r.Email]; ok {
-			continue
-		}
-		if err := s.lists.AddRecipient(ctx, listID, mail.ListRecipient{FullName: r.FullName, Email: r.Email}); err != nil {
-			return Result{}, err
+		if _, ok := held[r.Email]; !ok {
+			missing = append(missing, r)
 		}
 	}
-	return Result{MailListID: listID, Name: name, RecipientCount: len(want)}, nil
+	return s.add(ctx, listID, missing)
+}
+
+func (s *service) add(ctx context.Context, listID uuid.UUID, people []Recipient) error {
+	for _, r := range people {
+		if err := s.lists.AddRecipient(ctx, listID, mail.ListRecipient{FullName: r.FullName, Email: r.Email}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sameAddresses reports whether a and b, each without a repeated address,
+// hold the same ones.
+func sameAddresses(a, b []Recipient) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	addresses := make(map[string]struct{}, len(a))
+	for _, r := range a {
+		addresses[r.Email] = struct{}{}
+	}
+	for _, r := range b {
+		if _, ok := addresses[r.Email]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *service) ensureList(ctx context.Context, ev event.Event, name string) (uuid.UUID, error) {

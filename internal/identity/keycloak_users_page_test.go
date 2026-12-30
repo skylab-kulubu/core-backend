@@ -14,10 +14,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
-// UsersPage asks Keycloak for one brief page and keeps what the user sync
-// decides on: the account's enabled flag, whether it is a service account and
+// UsersPage asks Keycloak for one page with its attributes and keeps what the
+// user sync works with: the School e-mail, the account's enabled flag, whether it is a service account and
 // when Keycloak created it.
-func TestKeycloakUsersPageReadsOneBriefPage(t *testing.T) {
+func TestKeycloakUsersPageReadsOnePage(t *testing.T) {
 	t.Parallel()
 	created := time.Date(2026, 10, 19, 21, 5, 0, 0, time.UTC)
 	person := uuid.New()
@@ -35,7 +35,7 @@ func TestKeycloakUsersPageReadsOneBriefPage(t *testing.T) {
 		query = r.URL.RawQuery
 		_ = json.NewEncoder(w).Encode([]map[string]any{
 			{"id": person.String(), "username": "ada.lovelace", "email": "ada@example.com", "firstName": "Ada", "lastName": "Lovelace",
-				"enabled": true, "createdTimestamp": created.UnixMilli()},
+				"enabled": true, "createdTimestamp": created.UnixMilli(), "attributes": map[string][]string{"schoolEmail": {"ada@std.yildiz.edu.tr"}}},
 			{"id": uuid.NewString(), "username": "service-account-forms", "enabled": true, "serviceAccountClientId": "forms"},
 			{"id": "not-a-uuid", "enabled": true},
 		})
@@ -47,7 +47,7 @@ func TestKeycloakUsersPageReadsOneBriefPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if query != "first=200&max=100&briefRepresentation=true" {
+	if query != "first=200&max=100&briefRepresentation=false" {
 		t.Fatalf("query %q", query)
 	}
 	if len(people) != 2 {
@@ -55,7 +55,7 @@ func TestKeycloakUsersPageReadsOneBriefPage(t *testing.T) {
 	}
 	got := people[0]
 	if got.ID != person || got.Email != "ada@example.com" || got.FirstName != "Ada" || got.LastName != "Lovelace" ||
-		got.Username != "ada.lovelace" || !got.Enabled || got.ServiceAccount || got.CreatedAt == nil || !got.CreatedAt.Equal(created) {
+		got.Username != "ada.lovelace" || got.SchoolEmail != "ada@std.yildiz.edu.tr" || !got.Enabled || got.ServiceAccount || got.CreatedAt == nil || !got.CreatedAt.Equal(created) {
 		t.Fatalf("person %+v", got)
 	}
 	if !people[1].ServiceAccount || people[1].CreatedAt != nil {

@@ -75,7 +75,8 @@ func TestFeedbackSendNowEndpoints(t *testing.T) {
 	if got := draftCall(t, app(draftOtherLeader), fiber.MethodPost, "/v1/events/"+e.draft.ID.String()+"/feedback/send", ""); got.status != fiber.StatusNotFound {
 		t.Fatalf("another team's draft %d", got.status)
 	}
-	for err, code := range map[error]string{feedback.ErrNoForm: "feedback_form_missing", feedback.ErrNotSendable: "feedback_not_sendable"} {
+	for err, code := range map[error]string{feedback.ErrNoForm: "feedback_form_missing", feedback.ErrNotSendable: "feedback_not_sendable",
+		feedback.ErrNobodyCame: "feedback_no_attendees"} {
 		send.err = err
 		if got := draftCall(t, app(draftEditor), fiber.MethodPost, pub, ""); got.status != fiber.StatusConflict || got.body["code"] != code {
 			t.Errorf("%v: %d %s", err, got.status, got.raw)

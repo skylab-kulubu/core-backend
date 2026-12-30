@@ -247,5 +247,5 @@ func (p Patch) touchesFormLinks() bool {
 
 // Patch updates the fields the body sent and keeps the others.
 func (s *service) Patch(ctx context.Context, p authz.Principal, id uuid.UUID, patch Patch) (Event, error) {
-	return s.update(ctx, p, id, patch.apply, patch.touchesFormLinks())
+	return s.update(ctx, p, id, patch.apply, patch.DoorStaffIDs.Value, patch.touchesFormLinks())
 }

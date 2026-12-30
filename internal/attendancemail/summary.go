@@ -157,7 +157,7 @@ func (s *Service) sendSummary(ctx context.Context, claimed Mail, report *Report)
 	} else {
 		for i, m := range d.rows {
 			outcome := d.outcome
-			if i > 0 && (outcome == Sent || outcome == Uncertain) {
+			if i > 0 && outcome == Sent {
 				outcome = Merged
 			}
 			errs = append(errs, q.Finish(writeCtx, m, at, outcome))
@@ -166,7 +166,7 @@ func (s *Service) sendSummary(ctx context.Context, claimed Mail, report *Report)
 	// A summary that went said what the receipts would; one that did not
 	// leaves them as they were.
 	for _, m := range d.receipts {
-		if sendErr == nil && (d.outcome == Sent || d.outcome == Uncertain) {
+		if sendErr == nil && d.outcome == Sent {
 			errs = append(errs, q.Finish(writeCtx, m, at, Merged))
 		} else {
 			errs = append(errs, q.Release(writeCtx, m, at))
@@ -271,10 +271,6 @@ func (s *Service) deliverSummary(ctx context.Context, d *summaryDelivery, report
 		s.summaryVars(ev, claimed, to.firstName, parts, closed), source, nil)
 	var refused *mail.SendError
 	switch {
-	case errors.Is(err, mail.ErrMaybeDelivered):
-		report.Uncertain++
-		d.outcome = Uncertain
-		return nil
 	case errors.As(err, &refused) && refused.NotificationKeyReused():
 		// An earlier try went, its answer was lost and the counts changed
 		// since.

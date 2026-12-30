@@ -200,7 +200,13 @@ func TestTicketQRRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := d.scan(app, "scan", d.sess.ID, good); got.status != fiber.StatusUnauthorized || got.code != "ticket_qr_expired" {
+	// The door has closed with it to who works it alone, before the code is
+	// read; who runs the Event is told the code's own answer.
+	if got := d.scan(app, "scan", d.sess.ID, good); got.status != fiber.StatusForbidden || got.code != "session_closed" {
+		t.Fatalf("door staff after the end: %+v", got)
+	}
+	leadApp := d.app(authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/ARGE/AILAB/LIDERLER"}})
+	if got := d.scan(leadApp, "scan", d.sess.ID, good); got.status != fiber.StatusUnauthorized || got.code != "ticket_qr_expired" {
 		t.Fatalf("expired: %+v", got)
 	}
 	// Moved later: the code sent with the earlier dates works again.
@@ -255,6 +261,58 @@ func TestTicketQRRefusals(t *testing.T) {
 	}
 	if got := d.scan(app, "scan", d.sess.ID, d.qr(d.member, d.ev)); got.status != fiber.StatusForbidden || got.code != "session_closed" {
 		t.Fatalf("cancelled: %+v", got)
+	}
+}
+
+// Over a day after the Event's end the Session's door is closed to who
+// works it alone: 403 session_closed with the reason, and the desk's
+// search of the Event 403 event_closed. Its team's Leader goes on.
+func TestSessionDoorAfterTheEnd(t *testing.T) {
+	t.Parallel()
+	d := newTicketQRDoor(t)
+	end := time.Now().Add(-25 * time.Hour)
+	d.ev.EndDate = &end
+	if _, err := d.events.Update(t.Context(), d.ev); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(ident authn.Identity, method, path string) (int, string) {
+		t.Helper()
+		h := NewTicketHandler(d.svc)
+		app := fiber.New(fiber.Config{ErrorHandler: ErrorHandler})
+		app.Use(func(c fiber.Ctx) error {
+			c.Locals(authn.LocalsIdentity, ident)
+			return c.Next()
+		})
+		app.Post("/v1/tickets/:ticketId/sessions/:sessionId/check-in", h.CheckIn)
+		app.Get("/v1/sessions/:sessionId/check-ins", h.DoorActivity)
+		app.Get("/v1/events/:eventId/door-attendees", h.SearchDoorAttendees)
+		resp, err := app.Test(httptest.NewRequest(method, path, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var problem struct{ Code, Reason string }
+		raw, _ := io.ReadAll(resp.Body)
+		_ = json.Unmarshal(raw, &problem)
+		return resp.StatusCode, problem.Code + " " + problem.Reason
+	}
+	lead := authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/ARGE/AILAB/LIDERLER"}}
+	for _, route := range []struct {
+		method, path, closed string
+		open                 int
+	}{
+		{fiber.MethodPost, "/v1/tickets/" + d.member.ID.String() + "/sessions/" + d.sess.ID.String() + "/check-in", "session_closed event_ended", fiber.StatusCreated},
+		{fiber.MethodGet, "/v1/sessions/" + d.sess.ID.String() + "/check-ins", "session_closed event_ended", fiber.StatusOK},
+		{fiber.MethodGet, "/v1/events/" + d.ev.ID.String() + "/door-attendees?q=grace", "event_closed event_ended", fiber.StatusOK},
+	} {
+		if status, answer := ask(d.staff, route.method, route.path); status != fiber.StatusForbidden || answer != route.closed {
+			t.Errorf("door staff %s: %d %s", route.path, status, answer)
+		}
+		if status, answer := ask(lead, route.method, route.path); status != route.open {
+			t.Errorf("the Leader %s: %d %s", route.path, status, answer)
+		}
+	}
+	if got := d.scan(d.app(d.staff), "scan", d.sess.ID, "garbage"); got.status != fiber.StatusForbidden || got.code != "session_closed" {
+		t.Errorf("scan: %+v", got)
 	}
 }
 

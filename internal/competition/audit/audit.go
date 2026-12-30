@@ -40,7 +40,8 @@ const (
 	SeriesAttached Kind = "series_attached"
 	SeriesDetached Kind = "series_detached"
 	// MemberJoined and MemberLeft are a Ticket put into a team, or taken out
-	// of it, after the team was made; EntrantRenamed is a team's new name.
+	// of it, after an organizer made the team; one its own people made has
+	// a row for the first of them too. EntrantRenamed is a team's new name.
 	MemberJoined   Kind = "member_joined"
 	MemberLeft     Kind = "member_left"
 	EntrantRenamed Kind = "entrant_renamed"
@@ -94,6 +95,11 @@ const (
 
 // BasisJudge is what a judge's own change rests on: their assignment.
 const BasisJudge = "judge"
+
+// BasisEntrant is what a competitor's own change of their team rests on: they
+// opened it, joined it with its code or left it
+// (docs/competition-team-signup.md).
+const BasisEntrant = "entrant"
 
 // Actor is who made the change and what their right to it rested on
 // (authz.CompetitionBasis). Basis is empty for a change that came with the

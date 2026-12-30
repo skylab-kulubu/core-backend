@@ -187,9 +187,10 @@ Event update ──(same transaction)──▶ event_update_notifications ──
   was not reached. A member's key stays the same. SkyNotify replays its answer
   for the same body. If a preference changed, `422 notification.idempotency_key_reused`
   counts as sent.
-- A guest's mail has no key (`/v1/mail_tasks/single` reads none). When it
-  went out and no answer came, SkyNotify may have taken it, so it counts as
-  reached and is not tried again.
+- A guest's mail carries a key too, with the guest's Ticket in the subject's
+  place: `core:event.updated:<row>:<ticketId>:v1`. SkyNotify keeps it for 72
+  hours, so a mail that went out and got no answer is tried again and the
+  guest is mailed once. `422 mail_task.idempotency_key_reused` counts as sent.
 - Other `400` and `422` responses count as refused except
   `notification.type_unknown`, which passes once the Template seed has run.
   It, and anything else
@@ -207,7 +208,7 @@ Event update ──(same transaction)──▶ event_update_notifications ──
 Each pass that did something logs one line of counts, never a person:
 
 ```text
-event updated notification: 1 changes done (0 dropped, 0 given up), 0 tried again later; 41 sent, 2 skipped, 0 refused by SkyNotify, 0 guest mails unanswered and not tried again
+event updated notification: 1 changes done (0 dropped, 0 given up), 0 tried again later; 41 sent, 2 skipped, 0 refused by SkyNotify
 ```
 
 ## Erasure

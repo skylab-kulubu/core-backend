@@ -96,6 +96,25 @@ func holdSeries(ctx context.Context, tx pgx.Tx, id uuid.UUID, from *uuid.UUID) e
 	return err
 }
 
+// holdOwnSeries keeps the Series the Competition is in, if it is in one, as it
+// is until tx, which changes how the Competition is scored, ends.
+func holdOwnSeries(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT 1 FROM competition_series WHERE id = (SELECT series_id FROM competitions WHERE id = $1) FOR SHARE`, competitionID)
+	return err
+}
+
+// scoredInSeries is ErrSeriesAddsScores when one of the list cannot be in its
+// Series, which tx holds.
+func scoredInSeries(ctx context.Context, tx pgx.Tx, list []Competition) error {
+	if err := errors.Join(seriesOf(ctx, tx, list), stagesOf(ctx, tx, list)); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(list, Competition.breaksSeries) {
+		return ErrSeriesAddsScores
+	}
+	return nil
+}
+
 // changeSeries runs change on the locked Series, which writes it and names the
 // fields it changed, and records them; nothing changed is no row.
 func (s *PostgresStore) changeSeries(ctx context.Context, id uuid.UUID, by audit.Actor, change func(pgx.Tx, Series) ([]string, error)) (Series, error) {
@@ -140,7 +159,22 @@ func (s *PostgresStore) UpdateSeries(ctx context.Context, id uuid.UUID, in Serie
 			UPDATE competition_series SET slug = $2, name = $3, aggregation = $4, best_n = $5, rank_points = $6, tie_rule = $7,
 				score_presets = $8, public = $9
 			WHERE id = $1`, id, sr.Slug, sr.Name, sr.Aggregation, sr.BestN, rankPoints, sr.TieRule, presets, sr.Public)
-		return fields, err
+		if err != nil || !slices.Contains(fields, "aggregation") {
+			return fields, err
+		}
+		// Read with the new rule. An archived one may come back, and one that
+		// its Event cancelled; one cancelled on its own does not, and can
+		// neither be scored otherwise nor taken out.
+		rows, err := tx.Query(ctx, `SELECT `+competitionCols+` FROM competitions
+			WHERE series_id = $1 AND (status <> 'cancelled' OR cancelled_with_event_at IS NOT NULL)`, id)
+		if err != nil {
+			return nil, err
+		}
+		list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Competition, error) { return scanCompetition(row) })
+		if err != nil {
+			return nil, err
+		}
+		return fields, scoredInSeries(ctx, tx, list)
 	})
 }
 
@@ -218,6 +252,11 @@ func (s *PostgresStore) SetSeries(ctx context.Context, competitionID uuid.UUID, 
 			if err := holdSeries(ctx, tx, *seriesID, old.SeriesID); err != nil {
 				return err
 			}
+			to := old
+			to.SeriesID = seriesID
+			if err := scoredInSeries(ctx, tx, []Competition{to}); err != nil {
+				return err
+			}
 		}
 		if old.SeriesID != nil {
 			// Its marks go with it: what they hide in the others is marked there.
@@ -264,7 +303,7 @@ func seriesOf(ctx context.Context, q querier, list []Competition) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := q.Query(ctx, `SELECT id, owner_team, score_presets, archived_at IS NOT NULL FROM competition_series WHERE id = ANY($1)`, ids)
+	rows, err := q.Query(ctx, `SELECT id, owner_team, score_presets, archived_at IS NOT NULL, aggregation FROM competition_series WHERE id = ANY($1)`, ids)
 	if err != nil {
 		return err
 	}
@@ -274,7 +313,8 @@ func seriesOf(ctx context.Context, q querier, list []Competition) error {
 		var team string
 		var raw []byte
 		var archived bool
-		if err := rows.Scan(&id, &team, &raw, &archived); err != nil {
+		var aggregation string
+		if err := rows.Scan(&id, &team, &raw, &archived, &aggregation); err != nil {
 			return err
 		}
 		var presets []scoring.Points
@@ -282,7 +322,7 @@ func seriesOf(ctx context.Context, q querier, list []Competition) error {
 			return err
 		}
 		for _, i := range index[id] {
-			list[i].ScorePresets, list[i].seriesTeam, list[i].seriesArchived = presets, team, archived
+			list[i].ScorePresets, list[i].seriesTeam, list[i].seriesArchived, list[i].seriesAggregation = presets, team, archived, aggregation
 		}
 	}
 	return rows.Err()

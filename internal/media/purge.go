@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -57,22 +58,37 @@ type PurgeReport struct {
 	Scanned    int
 	Purged     int
 	Referenced int
+	Failed     int
 }
 
 // PurgeDeleted removes blobs only after the recovery window and after the
-// store has checked all durable media references under a database lock.
+// store has checked all durable media references under a database lock. A
+// Media whose purge fails is counted and tried again on a later run, and never
+// holds up the others: the error joins every failure, each naming its Media.
+// A cancelled ctx ends the run, and so does a claim that could not get its
+// locks (ErrMediaReferencesBusy): the next Media needs the same ones, and
+// each wait holds up writes. That one is counted too.
 func PurgeDeleted(ctx context.Context, store Store, blobs BlobStore, now time.Time, recoveryWindow time.Duration, limit int) (PurgeReport, error) {
 	items, err := store.ListPurgeCandidates(ctx, now.Add(-recoveryWindow), limit)
 	if err != nil {
 		return PurgeReport{}, err
 	}
 	report := PurgeReport{Scanned: len(items)}
+	var failures []error
 	for _, item := range items {
 		candidateCtx, cancel := context.WithTimeout(ctx, blobPurgeCandidateTimeout)
 		purged, err := store.PurgeBlobIfUnreferenced(candidateCtx, item.ID, now, purgeDeleter(candidateCtx, blobs))
 		cancel()
+		if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
+			return report, ctxErr
+		}
 		if err != nil {
-			return report, err
+			report.Failed++
+			failures = append(failures, &BackfillError{Kind: "media", ID: item.ID, Err: err})
+			if errors.Is(err, ErrMediaReferencesBusy) {
+				break
+			}
+			continue
 		}
 		if purged {
 			report.Purged++
@@ -80,7 +96,7 @@ func PurgeDeleted(ctx context.Context, store Store, blobs BlobStore, now time.Ti
 			report.Referenced++
 		}
 	}
-	return report, nil
+	return report, errors.Join(failures...)
 }
 
 // ExpiryReport counts one pass of the expiry cleanup.
@@ -99,10 +115,15 @@ type ExpiryReport struct {
 // is archived as its blob goes. Attached Media, legacy Media (no expiry) and
 // archived Media are never purged here. The pass walks the Media by id in
 // batches (BackfillPass): a Media whose purge fails is reported through
-// onError and retried on the next pass, and never holds up the others.
+// onError and retried on the next pass, and never holds up the others. A
+// claim that could not get its locks (ErrMediaReferencesBusy) is reported and
+// counted too, and ends the pass, as PurgeDeleted's.
 func PurgeExpired(ctx context.Context, store Store, blobs BlobStore, now time.Time, onError func(error)) (ExpiryReport, error) {
 	var report ExpiryReport
-	pass, err := BackfillPass(ctx, "media",
+	var busy error
+	passCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	pass, err := BackfillPass(passCtx, "media",
 		func(ctx context.Context, after uuid.UUID, limit int) ([]Media, error) {
 			return store.ListExpired(ctx, now, after, limit)
 		},
@@ -111,6 +132,10 @@ func PurgeExpired(ctx context.Context, store Store, blobs BlobStore, now time.Ti
 			candidateCtx, cancel := context.WithTimeout(ctx, blobPurgeCandidateTimeout)
 			defer cancel()
 			purged, err := store.PurgeExpiredBlobIfUnattached(candidateCtx, item.ID, now, purgeDeleter(candidateCtx, blobs))
+			if errors.Is(err, ErrMediaReferencesBusy) {
+				busy = &BackfillError{Kind: "media", ID: item.ID, Err: err}
+				stop()
+			}
 			if err != nil {
 				return err
 			}
@@ -123,6 +148,13 @@ func PurgeExpired(ctx context.Context, store Store, blobs BlobStore, now time.Ti
 		},
 		onError)
 	report.Failed = pass.Failed
+	if busy != nil && ctx.Err() == nil {
+		report.Failed++
+		if onError != nil {
+			onError(busy)
+		}
+		return report, nil
+	}
 	return report, err
 }
 

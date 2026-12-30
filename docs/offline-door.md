@@ -21,8 +21,11 @@ Core decides the scan **as of `scannedAt`**:
 
 - the Ticket QR's expiry (the Event's end plus a day, by its dates now)
   and a SkyPass QR's (a minute after it was shown);
-- the Event's door window (`403 event_closed` `event_ended`: an Event that
-  ended over a day before the scan);
+- the door's window: an Event that ended over a day before the scan is `403
+  event_closed` `event_ended` at the Event's door; at a Session's it is `403
+  session_closed` `event_ended` for who works the door alone, once the
+  Session too ended over a day before
+  ([ticket-qr.md](ticket-qr.md#the-doors-end));
 - the venue day (`entryDate`, `eventDayId`: [venue-entry.md](venue-entry.md),
   "The day"), and the day of a Session with no start.
 
@@ -32,8 +35,10 @@ refused whenever the scan was taken), the Ticket's status (a Ticket
 cancelled since is `409 ticket_cancelled`), the QR version (a renewed code
 is `410 ticket_qr_superseded`: the door let the person in, the record is
 not written; [ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)'s accepted cost), and the holder behind a card UID.
-A Google Wallet code (`SPW1:…`) is a one-time code core checks online
-only: the door cannot queue it.
+Wallet codes are for core online only, and the door does not queue them: a
+Google Wallet code (`SPW1:…`) is a one-time code, and an Apple Wallet code
+(`kid` `aw-…`) has no expiry, so core asks whether its pass still counts (a
+revoked one is `410 skypass_apple_pass_revoked`).
 
 The record keeps both moments: `created_at` is when core wrote it,
 `scanned_at` (migration `20261126102700`, on `ticket_checkins` and

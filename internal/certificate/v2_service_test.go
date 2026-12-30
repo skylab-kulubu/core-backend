@@ -155,6 +155,54 @@ func TestQueuedIssuancePinsVersionAndKeepsPublicDTOPrivate(t *testing.T) {
 	}
 }
 
+// The organizer's preview and the certificate print the same single day for a
+// one-day Event.
+func TestOneDayEventPrintsOneDate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newAttendanceFixture(t, certificate.RuleOnce)
+	render := &recRender{}
+	f.svc = certificate.NewServiceWithOptions(f.store, f.tickets, f.events, f.users, authz.NewAuthorizer(authz.DefaultPolicy()), render, &recMail{}, certificate.Options{
+		PublicAPIOrigin: "https://api.example.test", VerifyOrigin: "https://skyl.app/c", Templates: f.store, Jobs: f.store,
+	})
+	start := time.Date(2026, 5, 15, 15, 0, 0, 0, time.UTC) // 18.00 in Istanbul
+	end := start.Add(2 * time.Hour)
+	f.ev.StartDate, f.ev.EndDate = &start, &end
+	if _, err := f.events.Update(ctx, f.ev); err != nil {
+		t.Fatal(err)
+	}
+	layout := versionedLayout("V2")
+	layout.Elements = append(layout.Elements, certificate.Element{ID: "dates", Kind: "eventDates", X: 100, Y: 400, Width: 800, Height: 60, FontSize: 28, FontWeight: 500, Color: "#111111", Align: "center"})
+	template, err := f.store.CreateTemplate(ctx, certificate.Template{ID: uuid.New(), Name: "Tarihli", OwnerTeam: "ARTLAB", SourceKind: "sky", DraftLayout: layout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.CreateVersion(ctx, certificate.TemplateVersion{ID: uuid.New(), TemplateID: template.ID, Layout: layout, Checksum: "dates"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SetBinding(ctx, certificate.Binding{ID: uuid.New(), Scope: certificate.ScopeEvent, ScopeKey: f.ev.ID.String(), TemplateID: template.ID}); err != nil {
+		t.Fatal(err)
+	}
+	f.member(t, "Ayşe", "Yılmaz", "Açılış")
+
+	printed := func(label string) {
+		t.Helper()
+		if n := strings.Count(render.html, "15.05.2026"); n != 1 {
+			t.Errorf("%s prints the date %d times, want 1", label, n)
+		}
+		render.html = ""
+	}
+	if _, err := f.svc.PreviewEvent(ctx, f.leader, f.ev.ID); err != nil {
+		t.Fatal(err)
+	}
+	printed("preview")
+	if batch, err := f.svc.Finalize(ctx, f.leader, f.ev.ID); err != nil || batch.TotalCount != 1 {
+		t.Fatalf("finalize %v %+v", err, batch)
+	}
+	processAll(t, f)
+	printed("certificate")
+}
+
 func TestLayoutValidationRejectsUnknownOrMissingRequiredElements(t *testing.T) {
 	layout := versionedLayout("ok")
 	layout.Elements[0].Kind = "rawHtml"

@@ -134,6 +134,17 @@ func (f autoFixture) event(t *testing.T, team string, auto bool, ends ...time.Ti
 	return ev, first
 }
 
+// ending moves the Event's own end.
+func (f autoFixture) ending(t *testing.T, ev event.Event, at time.Time) event.Event {
+	t.Helper()
+	ev.EndDate = &at
+	updated, err := f.events.Update(context.Background(), ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return updated
+}
+
 // guest adds a Guest checked in on sess (none when sess is zero).
 func (f autoFixture) guest(t *testing.T, ev event.Event, sess event.Session, first string) uuid.UUID {
 	t.Helper()
@@ -199,10 +210,12 @@ func TestAutoFinalizeClosesDueEventsAndSkipsFailures(t *testing.T) {
 	now := time.Now()
 	lastEnd := now.Add(-2 * time.Hour)
 	due, sess := f.event(t, "ARTLAB", true, now.Add(-4*time.Hour), lastEnd)
+	due = f.ending(t, due, lastEnd)
 	f.guest(t, due, sess, "Ayşe")
 	f.guest(t, due, sess, "Burak")
 	f.guest(t, due, event.Session{}, "Cem")
 	broken, brokenSess := f.event(t, "GAMELAB", true, lastEnd)
+	broken = f.ending(t, broken, lastEnd)
 	f.guest(t, broken, brokenSess, "Deniz")
 	off, offSess := f.event(t, "ARTLAB", false, lastEnd)
 	f.guest(t, off, offSess, "Ece")
@@ -286,6 +299,7 @@ func TestAutoFinalizeWaitsAnHourAfterTheLastSession(t *testing.T) {
 	f := newAutoFixture(t)
 	now := time.Now()
 	ev, sess := f.event(t, "ARTLAB", true, now.Add(-59*time.Minute))
+	ev = f.ending(t, ev, now.Add(-2*time.Hour))
 	f.guest(t, ev, sess, "Ayşe")
 	f.plan.ids = []uuid.UUID{ev.ID}
 	if result, err := f.svc.AutoFinalize(ctx, now); err != nil || result.Finalized != 0 || len(result.Errors) != 0 {
@@ -293,6 +307,49 @@ func TestAutoFinalizeWaitsAnHourAfterTheLastSession(t *testing.T) {
 	}
 	if result, err := f.svc.AutoFinalize(ctx, now.Add(time.Minute)); err != nil || result.Finalized != 1 {
 		t.Fatalf("an hour: %v %+v", err, result)
+	}
+}
+
+// A postponed Event whose Sessions were left on the old date stays open until
+// an hour after its new end, even when the plan names it, and the Summary says
+// so. Without an end date its new start holds it, for a day.
+func TestAutoFinalizeWaitsForAPostponedEvent(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		start time.Duration
+		end   *time.Duration
+		opens time.Duration
+	}{
+		"end date":    {start: 7 * 24 * time.Hour, end: new(7*24*time.Hour + 2*time.Hour), opens: 7*24*time.Hour + 2*time.Hour},
+		"no end date": {start: 7 * 24 * time.Hour, opens: 8 * 24 * time.Hour},
+	} {
+		f := newAutoFixture(t)
+		now := time.Now()
+		ev, sess := f.event(t, "ARTLAB", true, now.Add(-2*time.Hour))
+		f.guest(t, ev, sess, "Ayşe")
+		start := now.Add(tc.start)
+		ev.StartDate, ev.EndDate = &start, nil
+		if tc.end != nil {
+			end := now.Add(*tc.end)
+			ev.EndDate = &end
+		}
+		if _, err := f.events.Update(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+		f.plan.ids = []uuid.UUID{ev.ID}
+		closes := now.Add(tc.opens + certificate.AutoFinalizeDelay)
+		if summary, err := f.svc.Summary(ctx, f.leader, ev.ID); err != nil || summary.AutoFinalizeAt == nil || !summary.AutoFinalizeAt.Equal(closes) {
+			t.Fatalf("%s: autoFinalizeAt %v %v, want %v", name, summary.AutoFinalizeAt, err, closes)
+		}
+		for _, at := range []time.Time{now, closes.Add(-time.Second)} {
+			if result, err := f.svc.AutoFinalize(ctx, at); err != nil || result.Finalized != 0 || len(result.Errors) != 0 {
+				t.Fatalf("%s: closed at %v: %v %+v", name, at, err, result)
+			}
+		}
+		if result, err := f.svc.AutoFinalize(ctx, closes); err != nil || result.Finalized != 1 {
+			t.Fatalf("%s: an hour after the new end: %v %+v", name, err, result)
+		}
 	}
 }
 

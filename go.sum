@@ -147,6 +147,8 @@ github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e h1:MRM5ITcdelLK2j1
 github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e/go.mod h1:XV66xRDqSt+GTGFMVlhk3ULuV0y9ZmzeVGR4mloJI3M=
 github.com/skylab-kulubu/skykit-go v0.7.0 h1:FvYggBos+cGcxn4Lwjc4FicyR05etmDbiI5BCV9MuN0=
 github.com/skylab-kulubu/skykit-go v0.7.0/go.mod h1:FJxpE5oC4vMXNoAw97ngU85xQIKqTMoC/KaZw3+Ixe8=
+github.com/smallstep/pkcs7 v0.3.0 h1:sTawZnX47pMJkdpOjMXAqCwhNnGVJCwBqHAReAhQwo4=
+github.com/smallstep/pkcs7 v0.3.0/go.mod h1:7STkdKhZaZe4xNEXTtY4j1NGeST1gYM4GA40kC5iqr8=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/objx v0.4.0/go.mod h1:YvHI0jy2hoMjB+UWwv71VJQ9isScKT/TqJzVSSt89Yw=
 github.com/stretchr/objx v0.5.0/go.mod h1:Yh+to48EsGEfYuaHDzXPcE3xhTkx73EhmCGUpEOglKo=

@@ -266,6 +266,28 @@ func (st Stage) takesVerdicts() bool { _, ok := st.verdictStrategy(); return ok 
 // judged reports whether judges score the Stage (docs/competition-judging.md).
 func (st Stage) judged() bool { return st.Strategy == scoring.StrategyRubric }
 
+// predicts reports whether files of predictions score the Stage
+// (docs/competition-predictions.md).
+func (st Stage) predicts() bool { return st.Strategy == scoring.StrategyMetric }
+
+// scoresErrors reports whether the Stage's scores are errors, 0 at best.
+func (st Stage) scoresErrors() bool {
+	config, err := scoring.ReadMetric(st.Config)
+	return st.predicts() && err == nil && config.Metric.Numeric()
+}
+
+// scoresAroundZero reports whether the judges' points count as how far they are
+// from the judge's mean: about half of the Stage's scores are below 0.
+func (st Stage) scoresAroundZero() bool { return st.judged() && scoring.ByZScore(st.Config) }
+
+// closed reports whether how the Entrants stand in the Stage is not for one of
+// them who organizes it too, before the first result (seesJudged).
+func (st Stage) closed() bool { return st.judged() || st.predicts() }
+
+// flagged reports whether tasks solved by their flags score the Stage
+// (docs/competition-flags.md).
+func (st Stage) flagged() bool { return st.Strategy == scoring.StrategyCTF }
+
 // liveItems are the Items that count, as the strategy reads them.
 func (st Stage) liveItems() []scoring.Item {
 	var out []scoring.Item
@@ -374,7 +396,8 @@ func (i Item) sameRow(b Item) bool {
 func rescoreNeedsReason(status Status, stage Stage, l stageLedger) bool {
 	return status == StatusRunning || status == StatusClosed ||
 		slices.ContainsFunc(l.entries, func(row Entry) bool { return row.StageID == stage.ID && row.RevokedAt == nil }) ||
-		slices.ContainsFunc(l.judged, func(given JudgedScore) bool { return given.StageID == stage.ID && given.RevokedAt == nil })
+		slices.ContainsFunc(l.judged, func(given JudgedScore) bool { return given.StageID == stage.ID && given.RevokedAt == nil }) ||
+		l.predicted(stage.ID)
 }
 
 // hashItem adds a result on an Item to a result's digest.
@@ -417,17 +440,23 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 		return Competition{}, ErrReasonTooLong
 	}
 	return c, s.store.ChangeStage(ctx, c.ID, stageID, by, func(c Competition, stage *Stage, ledger stageLedger) ([]audit.Data, error) {
-		status := c.Status
+		status, old := c.Status, *stage
 		rows, rescore, err := change(stage, ledger.entries)
 		rows = slices.DeleteFunc(rows, func(d audit.Data) bool { return len(d.Fields) == 0 })
 		if err != nil || len(rows) == 0 {
 			return nil, err
+		}
+		if ledger.predicted(stageID) && !old.scoresPredictionsAs(*stage) {
+			return nil, ErrPredictionsExist
 		}
 		if reason == "" && (rescore && rescoreNeedsReason(status, *stage, ledger) ||
 			anyRow(rows, shows) && (status == StatusRunning || status == StatusClosed)) {
 			return nil, ErrReasonRequired
 		}
 		if err := c.fits(*stage, rows); err != nil {
+			return nil, err
+		}
+		if err := c.staysInSeries(c.with(*stage)); err != nil {
 			return nil, err
 		}
 		scored := anyRow(rows, scores)
@@ -442,6 +471,15 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 		}
 		return rows, nil
 	})
+}
+
+// with is c with the Stage as it is changed.
+func (c Competition) with(changed Stage) Competition {
+	c.Stages = slices.Clone(c.Stages)
+	if at, err := c.stageAt(changed.ID); err == nil {
+		c.Stages[at] = changed
+	}
+	return c
 }
 
 // fits is whether the Stage as it is changed still goes with the others: in
@@ -470,10 +508,26 @@ func (c Competition) fits(changed Stage, rows []audit.Data) error {
 	return nil
 }
 
-// Strategies leaves out the judges' while judging is off (WithJudging). A Stage
-// they score already stays one.
+// Strategies leaves out those that are off. A Stage one of them scores already
+// stays one.
 func (s *service) Strategies() []string {
-	return slices.DeleteFunc(scoring.Keys(), func(key string) bool { return key == scoring.StrategyRubric && s.judges == nil })
+	return slices.DeleteFunc(scoring.Keys(), func(key string) bool { return slices.Contains(s.off(), key) })
+}
+
+// off are the strategies no Stage can be given now: the judges' while judging
+// is (WithJudging), that of files of predictions (WithPredictions) and that of
+// tasks solved by their flags (WithFlags).
+func (s *service) off() (keys []string) {
+	if s.judges == nil {
+		keys = append(keys, scoring.StrategyRubric)
+	}
+	if !s.predictions {
+		keys = append(keys, scoring.StrategyMetric)
+	}
+	if !s.flags {
+		keys = append(keys, scoring.StrategyCTF)
+	}
+	return keys
 }
 
 func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error) {

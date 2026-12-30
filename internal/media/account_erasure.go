@@ -82,8 +82,8 @@ func (e redactedError) Unwrap() error { return e.cause }
 // personalOnErasureSQL is the account erasure's rule, the one place it
 // lives: whether an upload the person's erasure recorded is theirs, and
 // purged at once, or club content, which keeps its file without their name.
-// It is an SQL condition on the Media id names, read under the purge's locks
-// once the person's own profile link is gone:
+// It is an SQL condition on the Media id names, read as the purge claims the
+// Media, once the person's own profile link is gone:
 //
 //   - answer_file, answer_file_large, team_submission, problem_report_image: theirs;
 //   - profile_picture: theirs, unless it is someone's current profile
@@ -92,12 +92,16 @@ func (e redactedError) Unwrap() error { return e.cause }
 //     anonymize_core has let go of their own (docs/competition-submissions.md
 //     "Account erasure"), so what is left they uploaded as an organizer for
 //     another Entrant;
+//   - competition_prediction: theirs: anonymize_core has let go of every file
+//     of predictions they sent (docs/competition-predictions.md "Account
+//     erasure");
 //   - legacy: theirs while only personal
 //     uses hold it (a Skyforms answer); any other use (another product's
 //     Media attachment, one of core's own links, the safety net, someone's
 //     profile) makes it club content;
 //   - every other purpose (event_cover, event_gallery, cms_image, cms_file,
-//     club_file, video, certificate_asset, team_resource, team_logo): club content.
+//     club_file, video, certificate_asset, team_resource, team_logo,
+//     competition_answer_key): club content.
 //
 // A guest Answer file (answer_file_guest) and a video's frame have no
 // uploader: no person's erasure records them, so the rule never reads them.
@@ -107,6 +111,7 @@ func personalOnErasureSQL(id string) string {
 			WHEN '` + PurposeAnswerFileLarge + `' THEN true
 			WHEN '` + PurposeTeamSubmission + `' THEN true
 			WHEN '` + PurposeProblemReportImage + `' THEN true
+			WHEN '` + PurposeCompetitionPrediction + `' THEN true
 			WHEN '` + PurposeCompetitionSubmission + `' THEN NOT EXISTS (SELECT 1 FROM competition_submission_files WHERE media_id = upload.id)
 			WHEN '` + PurposeProfilePicture + `' THEN NOT EXISTS (SELECT 1 FROM users WHERE profile_picture_id = upload.id)
 			WHEN '` + PurposeLegacy + `' THEN NOT EXISTS (
@@ -128,11 +133,11 @@ func recordedForErasure(ctx context.Context, db postgresMediaTx, id uuid.UUID) (
 	return recorded, err
 }
 
-// erasedAsPersonal reports, under the purge's locks, whether account erasure
-// recorded the Media and it is the person's own (personalOnErasureSQL).
-func erasedAsPersonal(ctx context.Context, tx postgresMediaTx, id uuid.UUID) (bool, error) {
+// erasedAsPersonal reports whether account erasure recorded the Media and it
+// is the person's own (personalOnErasureSQL).
+func erasedAsPersonal(ctx context.Context, db postgresMediaTx, id uuid.UUID) (bool, error) {
 	var personal bool
-	err := tx.QueryRow(ctx, `SELECT `+recordedSQL+` AND COALESCE(`+personalOnErasureSQL("$1")+`, false)`, id).Scan(&personal)
+	err := db.QueryRow(ctx, `SELECT `+recordedSQL+` AND COALESCE(`+personalOnErasureSQL("$1")+`, false)`, id).Scan(&personal)
 	return personal, err
 }
 
@@ -250,7 +255,7 @@ func (e *ImmediateBlobEraser) ensureErased(ctx context.Context, id uuid.UUID, at
 }
 
 // eraseUpload ends the erasure of a recorded upload. The store's two-phase
-// purge (erasedQueue), with its locks and durable claim, purges the
+// purge (erasedQueue), with its locked claim, purges the
 // person's own; club content is held back and kept (keepClub). A Media
 // purged another way meanwhile only loses its record.
 func (e *ImmediateBlobEraser) eraseUpload(ctx context.Context, id uuid.UUID, at time.Time) error {
@@ -279,6 +284,13 @@ func (e *ImmediateBlobEraser) eraseUpload(ctx context.Context, id uuid.UUID, at 
 // without the person's file name from now on (only a download names one;
 // the key never does), then its record goes. An object already gone needs
 // no new metadata.
+//
+// A Media a purge has claimed is being deleted, and rewriting its object
+// could put it back, with the name: its objects are deleted here instead, so
+// the name goes now whatever keeps the purge. The claim and the purge's
+// record stay the purge's own: it finds nothing left to delete and records
+// it. The Media is read again after a rewrite, for a purge that claimed it
+// meanwhile.
 func (e *ImmediateBlobEraser) keepClub(ctx context.Context, id uuid.UUID) error {
 	item, err := e.media.GetIncludingDeleted(ctx, id)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -286,8 +298,18 @@ func (e *ImmediateBlobEraser) keepClub(ctx context.Context, id uuid.UUID) error 
 	}
 	if err == nil && item.Visibility == VisibilityPublic && item.BlobPurgedAt == nil {
 		if meta := ServingMetadataFor(item.Purpose, item.Type, ""); meta.ContentDisposition != "" {
-			if err := e.blobs.SetMetadata(ctx, item.Key, meta); err != nil && !errors.Is(err, ErrNotFound) {
-				return fmt.Errorf("%w: %w", ErrRecordedMediaNotErased, errObjectStorage{request: "metadata rewrite", cause: err})
+			if item.BlobPurgeStartedAt == nil {
+				if err := e.blobs.SetMetadata(ctx, item.Key, meta); err != nil && !errors.Is(err, ErrNotFound) {
+					return fmt.Errorf("%w: %w", ErrRecordedMediaNotErased, errObjectStorage{request: "metadata rewrite", cause: err})
+				}
+				if item, err = e.media.GetIncludingDeleted(ctx, id); err != nil {
+					return err
+				}
+			}
+			if item.BlobPurgeStartedAt != nil {
+				if err := purgeMediaObjects(id, item.Key, e.deleteObject(ctx)); err != nil {
+					return fmt.Errorf("%w: %w", ErrRecordedMediaNotErased, err)
+				}
 			}
 		}
 	}

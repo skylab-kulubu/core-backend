@@ -180,9 +180,7 @@ type Report struct {
 	// more (the Ticket, its Event or its holder is gone, the Event is not
 	// published, or is over). Rejected: SkyNotify refused the request itself.
 	// Expired: tried for GiveUpAfter. Retried: tried again later.
-	// Uncertain: a guest's mail went out and no answer came; it is not
-	// tried again, so the guest is not mailed twice.
-	Sent, Dropped, Rejected, Expired, Retried, Uncertain int
+	Sent, Dropped, Rejected, Expired, Retried int
 	// PDFSkipped: while the PDF goes along, a mail sent (or tried) without
 	// it: Gotenberg failed or took longer than PDFTimeout, the PDF was over
 	// SkyNotify's 2 MB, or SkyNotify refused the body with it.
@@ -190,7 +188,7 @@ type Report struct {
 }
 
 func (r Report) any() bool {
-	return r.Sent+r.Dropped+r.Rejected+r.Expired+r.Retried+r.Uncertain > 0
+	return r.Sent+r.Dropped+r.Rejected+r.Expired+r.Retried > 0
 }
 
 // IdempotencyKey is the key of a Ticket's Notification: the type, the
@@ -272,8 +270,6 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 			case rejected:
 				report.Rejected++
 				outbox.GaveUp(outbox.TicketNotifications, outbox.Refused, 1)
-			case uncertain:
-				report.Uncertain++
 			}
 			err = s.config.Queue.Complete(writeCtx, q)
 		}
@@ -291,7 +287,6 @@ const (
 	sent outcome = iota
 	dropped
 	rejected
-	uncertain
 )
 
 // deliver posts q's Notification; an error when a later try may pass. pdf
@@ -395,8 +390,6 @@ func (s *Service) deliver(ctx context.Context, q Queued, pdf *bool, report *Repo
 		err = send(nil)
 	}
 	switch {
-	case errors.Is(err, mail.ErrMaybeDelivered):
-		return uncertain, nil
 	case errors.As(err, &refused) && refused.Permanent():
 		// SkyNotify refuses this body itself (400, 422): the same body would be
 		// refused again.
@@ -579,8 +572,8 @@ func (s *Service) Run(ctx context.Context, logf func(string, ...any)) <-chan str
 			case err != nil && ctx.Err() == nil:
 				logf("ticket notification: queue: %v", err)
 			case report.any():
-				logf("ticket notification: %d sent, %d dropped, %d refused by SkyNotify, %d given up, %d tried again later, %d guest mails unanswered and not tried again, %d pdf_skipped",
-					report.Sent, report.Dropped, report.Rejected, report.Expired, report.Retried, report.Uncertain, report.PDFSkipped)
+				logf("ticket notification: %d sent, %d dropped, %d refused by SkyNotify, %d given up, %d tried again later, %d pdf_skipped",
+					report.Sent, report.Dropped, report.Rejected, report.Expired, report.Retried, report.PDFSkipped)
 			}
 			select {
 			case <-ctx.Done():

@@ -41,7 +41,9 @@ func teamWorkCells(settings []Setting, groupID string) ChannelCells {
 
 // TeamWorkChannels are the channels each of people lets the work of the top
 // Team groupID reach them on, in SkyNotify's names: email, or none; everyone
-// asked is in the answer. The inbox is not in it: it has no switch. One
+// asked is in the answer. While the phone's switches are on (phone.go) push is
+// there too, for the Team's tasks alone. The inbox is not in it: it has no
+// switch. One
 // query, no Keycloak read, whether preferences are on or off. When it cannot
 // be read nobody's answer is guessed.
 func (s *Service) TeamWorkChannels(ctx context.Context, groupID string, people []uuid.UUID) (map[uuid.UUID][]string, error) {
@@ -54,6 +56,9 @@ func (s *Service) TeamWorkChannels(ctx context.Context, groupID string, people [
 		out[person] = []string{}
 		if teamWorkCells(settings[person], groupID)[ChannelEmail].Effective {
 			out[person] = []string{string(ChannelEmail)}
+		}
+		if s.phone && pushCell(settings[person], Team(groupID, KindTeamWork)).Effective {
+			out[person] = append(out[person], string(ChannelPush))
 		}
 	}
 	return out, nil

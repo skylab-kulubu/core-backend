@@ -78,6 +78,20 @@ func TestEventUpdateKeepsEveryFieldTheBodyLeavesOut(t *testing.T) {
 	}
 }
 
+// A PUT or PATCH that leaves the Event ending before it starts is refused,
+// the end it does not send being the stored one.
+func TestEventUpdateRefusesAnEndBeforeTheStart(t *testing.T) {
+	t.Parallel()
+	for _, method := range []string{fiber.MethodPut, fiber.MethodPatch} {
+		app := eventApp(t, yk(), event.NewMemoryStore())
+		created := createPartialEvent(t, app)
+		status, refused := sendEventJSON(t, app, method, "/v1/events/"+created["id"].(string), `{"startDate":"2031-01-01T10:00:00Z"}`)
+		if status != fiber.StatusBadRequest || refused["code"] != "event_dates_invalid" {
+			t.Errorf("%s: %d %v, want 400 event_dates_invalid", method, status, refused)
+		}
+	}
+}
+
 func TestEventUpdateWritesSentValuesAndClearsNull(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -101,7 +115,7 @@ func TestEventUpdateWritesSentValuesAndClearsNull(t *testing.T) {
 		{"extraFormUrls empty", `{"extraFormUrls":[]}`, map[string]any{"extraFormUrls": []any{}}},
 		{"capacity", `{"capacity":30}`, map[string]any{"capacity": float64(30)}},
 		{"capacity cleared", `{"capacity":null}`, map[string]any{"capacity": float64(0)}},
-		{"startDate", `{"startDate":"2031-01-01T10:00:00Z"}`, map[string]any{"startDate": "2031-01-01T10:00:00Z"}},
+		{"dates moved", `{"startDate":"2031-01-01T10:00:00Z","endDate":"2031-01-01T12:00:00Z"}`, map[string]any{"startDate": "2031-01-01T10:00:00Z", "endDate": "2031-01-01T12:00:00Z"}},
 		{"startDate cleared", `{"startDate":null}`, map[string]any{"startDate": nil}},
 		{"endDate cleared", `{"endDate":null}`, map[string]any{"endDate": nil}},
 		{"linkedin cleared", `{"linkedin":""}`, map[string]any{"linkedin": nil}},

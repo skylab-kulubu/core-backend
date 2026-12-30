@@ -24,7 +24,7 @@ func (s *SkyNotify) TeamPageNoticeConfigured() bool {
 // always SkyNotify's islem stream: no preference, no unsubscribe header. It
 // reports what SkyNotify answered: nil when it took the mail, ErrMaybeDelivered
 // when the request went out and no answer came (SkyNotify may have taken it;
-// /single reads no idempotency key, so the caller must not try again), a
+// the notice carries no Idempotency-Key, so the caller must not try again), a
 // *SendError when it surely took nothing.
 func (s *SkyNotify) TeamPageNotice(ctx context.Context, recipient, fullName string, vars map[string]string) error {
 	if !s.TeamPageNoticeConfigured() || s.noBaseURL() {

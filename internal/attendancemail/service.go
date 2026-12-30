@@ -101,14 +101,15 @@ const (
 	// Dropped: nothing to tell any more (the entry or the Check-in was
 	// undone, the Ticket cancelled, the Event unpublished, the organizer's
 	// switch turned off). A new scan queues the row again.
-	Dropped   Outcome = "dropped"
-	Skipped   Outcome = "skipped"
-	Rejected  Outcome = "rejected"
-	Expired   Outcome = "expired"
-	Uncertain Outcome = "uncertain"
+	Dropped  Outcome = "dropped"
+	Skipped  Outcome = "skipped"
+	Rejected Outcome = "rejected"
+	Expired  Outcome = "expired"
 	// Merged: a day's summary said it. The receipts still waiting when the
 	// summary went, and the address's other Tickets' summaries.
 	Merged Outcome = "merged"
+	// Rows of older releases may also hold "uncertain": a guest's mail that
+	// got no answer, before guests' mails went under a key.
 )
 
 // Session is a live Session of the Event as the mail reads it.
@@ -260,17 +261,16 @@ func NewService(config Config) (*Service, error) {
 // Report counts one pass: days Planned for the summary and the rows it
 // Queued, mails Sent (Merged the rows that went along in
 // another's mail), rows Dropped, Skipped (no one to write to), Rejected by
-// SkyNotify, Expired (tried for GiveUpAfter), Uncertain (a guest's mail went
-// out and no answer came; not tried again) and Retried later; Purged done
+// SkyNotify, Expired (tried for GiveUpAfter) and Retried later; Purged done
 // rows. Limited is true when the per-minute bound stopped the pass.
 type Report struct {
-	Planned, Queued                                                               int
-	Sent, Merged, Dropped, Skipped, Rejected, Expired, Uncertain, Retried, Purged int
-	Limited                                                                       bool
+	Planned, Queued                                                    int
+	Sent, Merged, Dropped, Skipped, Rejected, Expired, Retried, Purged int
+	Limited                                                            bool
 }
 
 func (r Report) any() bool {
-	return r.Planned+r.Queued+r.Sent+r.Merged+r.Dropped+r.Skipped+r.Rejected+r.Expired+r.Uncertain+r.Retried+r.Purged > 0
+	return r.Planned+r.Queued+r.Sent+r.Merged+r.Dropped+r.Skipped+r.Rejected+r.Expired+r.Retried+r.Purged > 0
 }
 
 // IdempotencyKey is a mail's key: the kind and its rows' Ticket and day or
@@ -481,9 +481,6 @@ func (s *Service) deliver(ctx context.Context, claimed Mail, report *Report) (se
 	err = s.config.Mail.AttendanceMail(ctx, typ, key, to, vars, source, ev.EndsAt())
 	var refused *mail.SendError
 	switch {
-	case errors.Is(err, mail.ErrMaybeDelivered):
-		report.Uncertain++
-		return send, drop, Uncertain, nil
 	case errors.As(err, &refused) && refused.NotificationKeyReused():
 		// A retry under the first try's key with fewer rows: SkyNotify took the
 		// first try, whose answer was lost. The mail went.
@@ -506,7 +503,7 @@ func (s *Service) deliver(ctx context.Context, claimed Mail, report *Report) (se
 // countsInMinute reports whether a row done with outcome made a request to
 // SkyNotify: those count in the per-minute bound.
 func countsInMinute(outcome Outcome) bool {
-	return outcome == Sent || outcome == Rejected || outcome == Uncertain
+	return outcome == Sent || outcome == Rejected
 }
 
 func contains(rows []Mail, id uuid.UUID) bool {
@@ -569,8 +566,8 @@ func (s *Service) Run(ctx context.Context, logf func(string, ...any)) <-chan str
 			case err != nil && ctx.Err() == nil:
 				logf("attendance mail: %v", err)
 			case report.any():
-				logf("attendance mail: %d days' summary planned (%d queued), %d sent (%d rows merged into them), %d dropped, %d skipped, %d refused by SkyNotify, %d expired, %d guest mails unanswered and not tried again, %d tried again later, %d old rows purged",
-					report.Planned, report.Queued, report.Sent, report.Merged, report.Dropped, report.Skipped, report.Rejected, report.Expired, report.Uncertain, report.Retried, report.Purged)
+				logf("attendance mail: %d days' summary planned (%d queued), %d sent (%d rows merged into them), %d dropped, %d skipped, %d refused by SkyNotify, %d expired, %d tried again later, %d old rows purged",
+					report.Planned, report.Queued, report.Sent, report.Merged, report.Dropped, report.Skipped, report.Rejected, report.Expired, report.Retried, report.Purged)
 			}
 			select {
 			case <-ctx.Done():

@@ -180,15 +180,19 @@ func (s *MemoryStore) Upsert(_ context.Context, u User) (User, bool, error) {
 	return withStudentCardStatus(u), !existed, nil
 }
 
-func (s *MemoryStore) UpdateProfile(_ context.Context, u User) (User, error) {
+func (s *MemoryStore) UpdateProfile(_ context.Context, id uuid.UUID, edit func(*User) error) (User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	existing, ok := s.byID[u.ID]
+	existing, ok := s.byID[id]
 	if !ok {
 		return User{}, ErrNotFound
 	}
 	if existing.AccountState != AccountActive {
 		return User{}, ErrAccountBlocked
+	}
+	u := withStudentCardStatus(existing)
+	if err := edit(&u); err != nil {
+		return User{}, err
 	}
 	existing.FirstName = u.FirstName
 	existing.LastName = u.LastName
@@ -202,7 +206,7 @@ func (s *MemoryStore) UpdateProfile(_ context.Context, u User) (User, error) {
 	existing.ProfilePictureID = u.ProfilePictureID
 	existing.ProfilePictureURL = u.ProfilePictureURL
 	existing.UpdatedAt = time.Now().UTC()
-	s.byID[u.ID] = existing
+	s.byID[id] = existing
 	return withStudentCardStatus(existing), nil
 }
 
@@ -226,23 +230,23 @@ func (s *MemoryStore) SetYTUProfile(_ context.Context, id uuid.UUID, p ytu.Profi
 }
 
 func (s *MemoryStore) Search(_ context.Context, q string) ([]User, error) {
-	return s.search(q, 0), nil
+	return s.search(q, userMatches, 0), nil
 }
 
 func (s *MemoryStore) SearchLimit(_ context.Context, q string, limit int) ([]User, error) {
-	return s.search(q, limit), nil
+	return s.search(q, nameMatches, limit), nil
 }
 
-func (s *MemoryStore) search(q string, limit int) []User {
+func (s *MemoryStore) search(q string, matches func(User, string) bool, limit int) []User {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	needle := strings.ToLower(strings.TrimSpace(q))
+	needle := strings.TrimSpace(q)
 	out := make([]User, 0)
 	for _, u := range s.byID {
 		if u.AccountState != AccountActive {
 			continue
 		}
-		if userMatches(u, needle) {
+		if matches(u, needle) {
 			out = append(out, withStudentCardStatus(u))
 			if limit > 0 && len(out) == limit {
 				break
@@ -255,7 +259,7 @@ func (s *MemoryStore) search(q string, limit int) []User {
 func (s *MemoryStore) ListDirectory(_ context.Context, q DirectoryQuery) (DirectoryPage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	needle := strings.ToLower(strings.TrimSpace(q.Query))
+	needle := strings.TrimSpace(q.Query)
 	matched := make([]User, 0)
 	for _, u := range s.byID {
 		if u.AccountState != AccountActive {
@@ -290,6 +294,24 @@ func (s *MemoryStore) ListDirectory(_ context.Context, q DirectoryQuery) (Direct
 		page.Users = matched
 	}
 	return page, nil
+}
+
+// ErasingAddresses is PostgresStore.ErasingAddresses.
+func (s *MemoryStore) ErasingAddresses(_ context.Context, addresses []string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, u := range s.byID {
+		if u.AccountState != AccountDeletionPending {
+			continue
+		}
+		for _, a := range []string{u.Email, u.SchoolEmail} {
+			if a = strings.ToLower(strings.TrimSpace(a)); a != "" && slices.Contains(addresses, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	return out, nil
 }
 
 // FindBySchoolEmail is the active accounts whose school e-mail is email.
@@ -829,34 +851,19 @@ func (s *MemoryStore) holdsLeaseLocked(requestID, leaseToken uuid.UUID) bool {
 // nameMatches is userMatches on the e-mail and the names alone
 // (DirectoryQuery.NamesOnly).
 func nameMatches(u User, needle string) bool {
-	if needle == "" {
-		return true
-	}
-	for _, h := range []string{u.Email, u.FirstName, u.LastName, strings.TrimSpace(u.FirstName + " " + u.LastName)} {
-		if strings.Contains(strings.ToLower(h), needle) {
-			return true
-		}
-	}
-	return false
+	return anyHolds(needle, u.Email, u.FirstName+" "+u.LastName)
 }
 
 func userMatches(u User, needle string) bool {
-	if needle == "" {
-		return true
+	return anyHolds(needle, u.Email, u.FirstName+" "+u.LastName, u.SchoolEmail, u.SkyNumber, u.Username)
+}
+
+// anyHolds reports whether needle is part of one of fields, all folded
+// (FoldName); an empty needle is part of anything.
+func anyHolds(needle string, fields ...string) bool {
+	if foldsToNothing(needle) {
+		return false
 	}
-	hay := []string{
-		u.Email,
-		u.SchoolEmail,
-		u.SkyNumber,
-		u.Username,
-		u.FirstName,
-		u.LastName,
-		strings.TrimSpace(u.FirstName + " " + u.LastName),
-	}
-	for _, h := range hay {
-		if strings.Contains(strings.ToLower(h), needle) {
-			return true
-		}
-	}
-	return false
+	folded := FoldName(needle)
+	return slices.ContainsFunc(fields, func(field string) bool { return strings.Contains(FoldName(field), folded) })
 }

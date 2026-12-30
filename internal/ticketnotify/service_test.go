@@ -350,19 +350,29 @@ func TestRefusalIsPermanentAndOldFailureGivesUp(t *testing.T) {
 	}
 }
 
-// A guest's mail that went out without an answer is not tried again: /single
-// reads no idempotency key, and a second try could mail the guest twice.
-func TestUnansweredGuestMailIsNotTriedAgain(t *testing.T) {
+// A guest's mail that got no answer is tried again under the same key, the
+// guest's Ticket's; another guest's is another key.
+func TestUnansweredGuestMailIsTriedAgainUnderItsKey(t *testing.T) {
 	e := newEnv(t)
-	e.guest("can@example.com")
-	e.mail.err = mail.ErrMaybeDelivered
-	if r := e.pass(t); r.Uncertain != 1 || r.Retried != 0 || e.queue.len() != 0 {
+	tk := e.guest("can@example.com")
+	e.mail.err = &mail.SendError{}
+	if r := e.pass(t); r.Retried != 1 || e.queue.len() != 1 {
 		t.Fatalf("report %+v, rows %d", r, e.queue.len())
 	}
-	e.now = e.now.Add(time.Hour)
-	e.pass(t)
-	if len(e.mail.calls) != 1 {
-		t.Fatalf("calls %d, want one", len(e.mail.calls))
+	e.now, e.mail.err = e.now.Add(time.Hour), nil
+	other := e.guest("ece@example.com")
+	if r := e.pass(t); r.Sent != 2 {
+		t.Fatalf("report %+v", r)
+	}
+	keys := map[string][]string{}
+	for _, c := range e.mail.calls {
+		keys[c.holder.Email] = append(keys[c.holder.Email], c.key)
+	}
+	if can := keys["can@example.com"]; len(can) != 2 || can[0] != can[1] || can[0] != ticketnotify.IdempotencyKey(tk.ID) {
+		t.Fatalf("keys %v", keys)
+	}
+	if ece := keys["ece@example.com"]; len(ece) != 1 || ece[0] != ticketnotify.IdempotencyKey(other.ID) || ece[0] == keys["can@example.com"][0] {
+		t.Fatalf("keys %v", keys)
 	}
 }
 
@@ -384,7 +394,7 @@ func TestEventWithoutAnEndIsToldOfUntilADayAfterItsStart(t *testing.T) {
 // SkyNotify sends it instead of answering the first mail's replay.
 func TestResendGoesUnderItsOwnKey(t *testing.T) {
 	e := newEnv(t)
-	tk := e.member(user.AccountActive)
+	tk := e.guest("can@example.com")
 	e.queue.mu.Lock()
 	e.queue.rows[0].Resend = 2
 	e.queue.mu.Unlock()

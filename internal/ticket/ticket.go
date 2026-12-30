@@ -245,6 +245,11 @@ type Ticket struct {
 	// for the panel's warning. Never stored.
 	OverCapacity bool      `json:"overCapacity,omitempty"`
 	CheckIns     []CheckIn `json:"checkIns"`
+	// VenueAttended is set on an Event with no live Session when the Ticket
+	// has a Venue entry, its attendance there (VenueAttendanceStore): such
+	// a Ticket has no check-in and is not cancelled either. In the panel's
+	// answers (an Event's Tickets, one Ticket) only.
+	VenueAttended bool `json:"venueAttended,omitempty"`
 	// Feedback are the holder's own feedback links: only the
 	// holder's own tickets answer (`GET /v1/tickets/me`) carries them, and
 	// only when there is one (docs/event-feedback.md).

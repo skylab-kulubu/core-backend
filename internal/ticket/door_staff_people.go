@@ -12,13 +12,17 @@ import (
 )
 
 // DoorStaffMember is a door staff of an Event as who may assign them sees
-// them (GET /v1/events/{eventId}/door-staff): the name and the profile
-// picture, nothing else of the account.
+// them (GET /v1/events/{eventId}/door-staff): the name, the e-mail that tells
+// two people of one name apart, and the profile picture, nothing else of the
+// account. The door staff's own reads (door-staff/stats, the entries) never
+// carry the e-mail.
 type DoorStaffMember struct {
 	ID uuid.UUID `json:"id"`
 	// Name is the account's first and last name; "Silinmiş kullanıcı" for
 	// an account being erased or erased, "" for an id core has no row of.
 	Name string `json:"name"`
+	// Email is an active account's e-mail; none otherwise.
+	Email string `json:"email,omitempty"`
 	// Status is the account's read status (active, deletion_pending,
 	// deleted), as the Ticket owners carry it; none without a row.
 	Status user.ReadStatus `json:"status,omitempty"`
@@ -56,6 +60,7 @@ func (s *service) ListDoorStaff(ctx context.Context, p authz.Principal, eventID 
 				member.Name, member.Status = user.DeletedDisplayName, u.AccountState.ReadStatus()
 			case err == nil:
 				member.Name = strings.TrimSpace(u.FirstName + " " + u.LastName)
+				member.Email = u.Email
 				member.Status = user.ReadStatusActive
 				member.ProfilePictureURL = u.ProfilePictureURL
 			case !errors.Is(err, user.ErrNotFound):

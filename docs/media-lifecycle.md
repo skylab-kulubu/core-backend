@@ -30,11 +30,33 @@ The same worker then runs the expiry cleanup described under
 
 Blob deletion is a crash-safe two-phase transition:
 
-1. `blob_purge_started_at` is committed after the locked reference check.
-2. Restore is rejected with a conflict while this durable claim exists.
-3. R2 deletion is retried idempotently; a process failure after object deletion
-   leaves the claim intact.
+1. `blob_purge_started_at` is committed after the locked reference check. The
+   check locks the tables that can link a Media (`IN SHARE MODE`) and the Media
+   row, so it waits for every link being written; it lasts as long as its
+   queries. It waits two seconds for a lock at most, because other writes wait
+   behind it: then the run ends, the Media is counted as failed, nothing is
+   claimed, and the next run tries again.
+2. Restore is rejected with a conflict while this durable claim exists, and
+   the current-media triggers refuse any new link to the Media.
+3. R2 deletion runs with no lock, transaction or database connection held:
+   slow storage never holds up saving an Event, a User or anything else that
+   can link a Media. It is retried idempotently; a process failure after
+   object deletion leaves the claim intact.
 4. `blob_purged_at` is committed only after object deletion succeeds.
+
+A claim is never taken back: an object may be half deleted behind it, whoever
+took it. So a purge cut short at any step is finished by a later run, and two
+purges of one Media at once delete the same objects and record them once:
+
+| Cut short | What is left | What finishes it |
+| --- | --- | --- |
+| After the claim, before the deletion | The object, claimed: not restorable, not linkable, not served | The next run deletes it |
+| After some of its objects went | The rest, claimed | The next run deletes every object again; a missing one counts as deleted |
+| After the deletion, before the record | A claimed record with no object | The next run finds nothing to delete and records it |
+
+A Media whose deletion fails is counted, logged with its id and tried again on
+a later run; it never holds up the others. The archived batch takes the Media
+tried or checked longest ago first, so Media that keep failing cannot fill it.
 
 After `blob_purged_at` is set, the metadata remains available to authorized
 lifecycle views for audit, but restore returns `410 Gone`. There is no public
@@ -176,11 +198,11 @@ it.
 
 The queue is the `media_cdn_purges` table, one row per address, so a restart
 loses no purge; queuing an address again makes it due at once. It has two
-database connections of its own, apart from core's pool: a blob purge holds
-one of core's connections in a transaction whose reference check takes SHARE
-locks while it deletes, and requests waiting on those locks could hold every
-other connection of a shared pool, so the delete's insert would wait for the
-purge's timeout with the locks held. The purge
+database connections of its own, apart from core's pool: the staging sweeper
+holds one of core's connections in a transaction, with the upload's row
+locked, while it deletes, and under load every other connection of a shared
+pool can be taken, so the delete's insert would wait with that row locked.
+The purge
 worker (`media.CDNPurger`) runs at startup, whenever an address is queued and
 every 15 seconds: it leases up to 30 due addresses for two minutes, has
 Cloudflare purge them in one call (`POST /zones/{zone}/purge_cache`;
@@ -334,6 +356,8 @@ The initial entries:
 | `team_submission` | team_workspace (a person, no service account, while `TEAM_WORKSPACE` is pilot or on) | PDF, JPEG, PNG, DOCX, ZIP (a ZIP that is no DOCX; a notebook goes inside one), scanned | 50 MiB | private | single-step | core (a team task submission's files; [team-workspace.md](team-workspace.md#tasks)) |
 | `team_resource` | team_workspace | PDF, JPEG, PNG, DOCX, PPTX, ZIP (any other package), scanned | 50 MiB | private | single-step | core (a file of a Team's resource library; [team-workspace.md](team-workspace.md#resources)) |
 | `competition_submission` | competition_submitter (a person, no service account, while `COMPETITION_SUBMISSIONS` is on) | PDF, JPEG, PNG, DOCX, PPTX, ZIP (any other package), scanned; a Stage may take fewer types and smaller files | 50 MiB | private | single-step | core (a file handed in for a Competition's Stage; [competition-submissions.md](competition-submissions.md)) |
+| `competition_answer_key` | competition_metric (a person, no service account, while `COMPETITION_METRIC` is on) | CSV (UTF-8 text) | 10 MiB | private | single-step | core (the answer key of a Competition's Stage; nobody reads it back; [competition-predictions.md](competition-predictions.md)) |
+| `competition_prediction` | competition_metric | CSV (UTF-8 text); a Stage may take smaller files | 10 MiB | private | single-step | core (a file of predictions an Entrant sent; nobody reads it back) |
 | `problem_report_image` | problem_reporter (a person, no service account, while `PROBLEM_REPORT_IMAGES` is on) | PNG, JPEG, re-encoded, scanned | 10 MiB | private | single-step | core (a problem report's screenshots; [problem-reports.md](problem-reports.md#screenshots)) |
 | `news_image` | news_author (a person who writes News now, while `NEWS_WORKFLOW` is on) | JPEG, PNG, WebP, GIF | 10 MiB | public | single-step | core (a News version's cover, gallery, body images and share image; [news-workflow.md](news-workflow.md#media)) |
 | `news_file` | news_author | PDF | 50 MiB | public, scanned | direct | core (a News version's attachments) |
@@ -488,7 +512,7 @@ Media uploaded without a purpose are `legacy` and keep the rules they have
 always had: a raster image or SVG up to 10 MiB, a PDF under a `.pdf`
 name up to 20 MiB, any other named file up to 20 MiB (served as a download
 by the serving policy), refused with `400` `media_invalid`. Once
-Skyforms and CMS send purposes, `legacy` falls to the strict rule (raster
+the CMS sends purposes, `legacy` falls to the strict rule (raster
 only, 5 MiB, 24 hours unless attached) by a catalogue change.
 
 Refusals by the purpose are `application/problem+json` with a stable `code`
@@ -531,7 +555,7 @@ Each signed-in person has one budget for single-step uploads, shared by
 - at most 2048 MiB (2 GiB) of request body per rolling 24 hours.
 
 These are higher than a first estimate (30 and 500 MB) on purpose.
-Superadmin's gallery input uploads every selected image in one loop, so a
+The admin panel's gallery input uploads every selected image in one loop, so a
 lower count would refuse an organizer's gallery partway through, on every
 retry, and leave the uploads before it unattached; a normal event photo day
 would use up 500 MB. The budget is there to bound a stolen or misused
@@ -1362,7 +1386,9 @@ recorded apart.
 
 **A legacy Media gets no expiry by itself**: not when it is uploaded
 (`legacy` has `pending_ttl` `none`), and not when its last Media attachment is
-removed. Skyforms, CMS and superadmin upload without a purpose today, and a
+removed. The CMS uploads without a purpose, and so does the admin
+panel's certificate template editor for a picture `certificate_asset` does not
+take (SVG, WebP, or any while private Media is off); a
 legacy Media may still be used outside core by its address (CMS content stores
 addresses) after core stops linking it. The only thing that gives one an
 expiry is the orphan switch the operator runs after reviewing the legacy report (see
@@ -1413,6 +1439,8 @@ anonymization and maintenance SQL:
 | A team task submission's files (`team_task_submission_files.media_id`, migration `20261202120000`) | `team_task_submission` | `team_submission` |
 | A team resource's file (`team_resources.media_id`, migration `20261223150000`) | `team_resource` | `team_resource` |
 | What an Entrant handed in for a Stage (`competition_submission_files.media_id`, migration `20261226100000`) | `competition_submission` | `competition_submission` |
+| A Stage's answer key (`competition_metric_keys.media_id`, migration `20261228210000`) | `competition_answer_key` (the Stage's id) | `competition_answer_key` |
+| A file of predictions (`competition_predictions.media_id`, migration `20261228210000`) | `competition_prediction` | `competition_prediction` |
 | A problem report's screenshots (`problem_report_images`, migration `20261219170000`) | `problem_report` | `problem_report_image` |
 | A News version's Media (`news_version_media`, written from the version's own fields; migration `20261203183000`) | `news_version` | `news_cover`, `news_gallery`, `news_body`, `news_og` (`news_image`), `news_attachment` (`news_file`) |
 
@@ -1443,8 +1471,8 @@ itself (raw SQL, a cascade) waits there for the other to commit, and then
 sees its links; without it, two such writers could leave a Media attachment
 nothing holds, or a poster without one. Core's own writers lock the Event
 first anyway (the lists' lock, below), so for them the trigger's lock is one
-they hold already, and it takes nothing the purge waits for (the purge locks
-the tables `IN SHARE MODE`, which a row lock on an Event does not conflict
+they hold already, and it takes nothing the purge waits for (the purge's claim
+locks the tables `IN SHARE MODE`, which a row lock on an Event does not conflict
 with). A writer that changes a video's row before it locks the Event, the
 other way round from core's, can deadlock against a core write to the same
 video; PostgreSQL detects it and aborts one of them, and nothing is left
@@ -1481,9 +1509,8 @@ it as `profile_picture`.
 
 **Transition rule for legacy Media.** A `legacy` Media fits every role but
 an Event's files, videos and video posters, as any Media could be linked
-anywhere before Media purpose. superadmin still uploads Event covers, gallery photos and
-certificate assets without a purpose until it sends one, and
-Skyforms and CMS until they attach their Media. The other rules (linkable, Team media
+anywhere before Media purpose. The CMS
+uploads without a purpose until it attaches its Media. The other rules (linkable, Team media
 library) apply to legacy Media too. The rule ends when purpose-less uploads
 fall to the strict rule. An Event's files and videos
 (`event_file`, `event_video`) came after Media purpose, so no Media was ever
@@ -1613,8 +1640,8 @@ Core does not set this up; it is a human step in Keycloak, done per realm
 | `cms` | `image` | `cms_image` |
 | `cms` | `file` | `cms_file` |
 
-A `legacy` Media fits every role (the transition rule above): Skyforms and
-the CMS upload without a purpose until they attach their Media. Core's own roles and these
+A `legacy` Media fits every role (the transition rule above): the CMS
+uploads without a purpose until it attaches its Media. Core's own roles and these
 are one table (`rolePurposes`, `internal/media/attachment.go`), and core's
 links and the service attach API share one link check.
 
@@ -2297,7 +2324,7 @@ Two callers may ask:
 - **A privileged admin** (ADMIN, YK, DK), for a core purpose
   (`certificate_asset`): the admin is the person the link is for, and the body
   names no one (`{}`); any `onBehalfOf`, a malformed one included, is `400`.
-  This is how superadmin's certificate template editor shows a private
+  This is how the admin panel's certificate template editor shows a private
   background.
 
 Anything else is `404`: another product's Media, a public one, a core Media
@@ -3722,8 +3749,8 @@ whichever key it is.
 A person's account erasure ([`account-lifecycle.md`](account-lifecycle.md))
 tells their uploads apart by Media purpose. The
 rule is one function, `personalOnErasureSQL` in
-`internal/media/account_erasure.go`, read under the purge's locks when
-`erase_profile_media` comes to each upload:
+`internal/media/account_erasure.go`, read as the purge claims each upload
+`erase_profile_media` comes to:
 
 - **Personal** (`answer_file`, `answer_file_large`): purged at once, whatever
   still uses them and whatever their malware scan state (a `scanning` one
@@ -3740,6 +3767,9 @@ rule is one function, `personalOnErasureSQL` in
   and purged, unless a submission still holds it. `anonymize_core` has let go
   of theirs by then, so that one they uploaded as an organizer for another
   Entrant ([competition-submissions.md](competition-submissions.md#account-erasure)).
+- **Prediction** (`competition_prediction`): the person's own and purged, as a
+  submission; `anonymize_core` has let go of it by then. An answer key is club
+  content.
 - **Legacy**: the person's own and purged
   while only personal uses hold it (nothing, or a Skyforms answer); any other
   use (another product's Media attachment, one of core's own links, the
@@ -3781,7 +3811,7 @@ No new saga step does this; the two existing ones do:
    object is purged already), then every recorded upload, and the rule above
    decides each one:
    - The person's own is purged through the same two-phase purge as the
-     archive and expiry purges, with the same table locks, the durable claim
+     archive and expiry purges, with the same locked claim
      that blocks restore and new Media attachments, and the image sizes, but
      without their reference check. Its Media attachments stay, pointing at a
      purged Media, which reads refuse as not found (a Skyforms read link,
@@ -3800,8 +3830,11 @@ No new saga step does this; the two existing ones do:
    A rerun gets only what is left; a Media purged another way meanwhile only
    loses its record. Club content the archive or expiry purge has already
    claimed keeps that claim untouched (it guards an object that may be half
-   deleted): the erasure only rewrites its metadata, lets its record go, and
-   the other purge finishes. The serving-policy backfill, which may have read
+   deleted). If its object downloads under the person's file name, the erasure
+   deletes the object itself instead of rewriting its metadata, which could put
+   a deleted object back: the name goes at once, and a deletion that fails
+   keeps the record for a retry. The other purge then finds nothing left to
+   delete and records it. The serving-policy backfill, which may have read
    an upload's file name before the erasure, reads the Media again after each
    metadata write and writes once more if the name changed, so it never
    brings an erased name back. Every upload is tried even when another fails. A pass

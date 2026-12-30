@@ -44,14 +44,16 @@ The body is `{"token": "<what the QR says>"}`, as before.
 old name and stays: the sky-app in the stores calls it.
 
 Core reads the token's header: a `kid` with the `tk-` prefix is a Ticket QR; anything else
-goes where it went before (a SkyPass QR, a Google Wallet code `SPW1:…`, or
+goes where it went before (a SkyPass QR, a Wallet code, Google's `SPW1:…` or Apple's `aw-…`, or
 `{"uid"}` for a Student card).
 
 The order, as for SkyPass:
 
 1. No such Session: `404`. The scanner may not take check-ins at this
    Event's door (door staff, the owning team's leaders, Privileged, team
-   door scan): `403`. A draft or cancelled Event: `403 session_closed`.
+   door scan): `403`. A draft or cancelled Event: `403 session_closed`,
+   and over a day after the end too for who works the door alone
+   ([The door's end](#the-doors-end)).
    All before the code is read, so a refusal says nothing about the holder.
 2. The signature, with the Ticket QR key: any failure is `401
    ticket_qr_invalid` (another key, the SkyPass key, a changed body).
@@ -59,7 +61,8 @@ The order, as for SkyPass:
    holder (an erased person's Ticket is not): otherwise `404`.
 4. The expiry, **by the Event's dates now**, not by the code's `exp`: an
    Event moved later keeps the codes already sent working; an Event moved
-   earlier ends them earlier. Past it: `401 ticket_qr_expired`.
+   earlier ends them earlier. Past it: `401 ticket_qr_expired`, for who
+   still gets past step 1 then.
 5. `qv` must be the Ticket's QR version: otherwise `410
    ticket_qr_superseded`.
 6. The Ticket must be active: a cancelled one is `409 ticket_cancelled`, one
@@ -82,7 +85,7 @@ The order, as for SkyPass:
 | 404 | | another Event's Ticket, or none | "Bu etkinliğe kaydı yok" |
 | 401 | `ticket_qr_invalid`, `ticket_qr_expired` | not core's code, or past its Event | "Kodun süresi dolmuş" |
 | 410 | `ticket_qr_superseded` | the link was renewed; `detail`: "Bu bilet yenilenmiş; kişiden son postadaki bileti açmasını iste." | `detail`; sky-app shows its general error message today |
-| 403 | `session_closed` | draft or cancelled Event | as today |
+| 403 | `session_closed` | draft or cancelled Event, or one that ended over a day ago, as did the Session (`reason`: `event_not_published`, `event_cancelled`, `event_ended`) | as today |
 | 403 | | this scanner may not take check-ins here | as today |
 
 **Today's sky-app already sends the code; the 409 texts need a change (see b).** Its scanner sends a code only when
@@ -107,11 +110,39 @@ non-empty `sub`. A Ticket QR is one (a Go test mirrors the rule).
 
 `{"query": …}` tries the Ticket's **code** first, read as a person types or
 says it (`k7m2 qx9f`, `K7M2-QX9F` and `K7M2QX9F` are one code; `O` is `0`,
-`I` and `L` are `1`), then the name and the e-mail as before. A code no
+`I` and `L` are `1`), then the name and the e-mail. The name is read with
+the Turkish letters folded (`ayse yilmaz` is `Ayşe Yılmaz`), as in the
+[people search](user-accounts.md#the-people-search); an e-mail is read as it is written. A
+name two people share is `409`: the desk picks one of them. A code no
 Ticket of the Event has falls through to them. `GET
 /v1/events/{id}/door-attendees?q=` finds the Ticket of a code alone. A code
 is not a credential: it never writes a check-in by itself, only staff at the
 desk do.
+
+## The door's end
+
+A Session's door closes a day after both the Event and the Session have
+ended, by their dates now. The Event's end is its end date, else a day after
+its start (an Event without dates has no end); the Session's is its end time,
+else its day's end. A Session with neither ends a day after its start, else
+after its day's. The later one counts: a postponed Event's door stays open
+while a Session still has its old date, and an Event with no end date keeps
+the door of a Session on its third day. The attendee search goes by the last
+Session that is not cancelled.
+
+From then on, who works the door alone (door staff, the owning team's
+members through its door scan, the `ticket:validate` role) gets `403
+session_closed` with `reason: "event_ended"` from every route of the
+Session's door: the scan, the resolve, the check-in and its taking back,
+the Session QR and the Session's check-in list. `GET
+/v1/events/{id}/door-attendees` names the Event, so it answers as the
+Event's door does: `403 event_closed` with the same `reason`. Nothing is
+written.
+
+Who runs the Event still corrects its attendance afterwards: its organizer
+teams' Leaders, a Co-organizer person, whoever edits the Event or gives out
+its Tickets, ADMIN and YK. A scan the door sends later is judged at the
+moment it was taken ([offline-door.md](offline-door.md)).
 
 ## Taking a check-in back: `DELETE /v1/tickets/{ticketId}/sessions/{sessionId}/check-in`
 
@@ -119,7 +150,9 @@ The desk corrects a check-in written on the wrong Ticket. Who may take
 check-ins at the Event's door may take one back (door staff of the Event,
 who manages it, the owning team's members when its door scan is on), while
 the door takes check-ins: a cancelled Event or a draft is refused as the
-check-in is (`403 session_closed`; a draft is `404` to who may not see it).
+check-in is (`403 session_closed`; a draft is `404` to who may not see it),
+and over a day after the end only who runs the Event takes one back
+([The door's end](#the-doors-end)).
 `204` with no body when the check-in is gone; `404` when the Ticket has none
 at the Session, or no such Ticket or Session; `400` for a Session of another
 Event; `403` for anyone else. The row is deleted: the Session's
@@ -155,6 +188,8 @@ The Ticket QR key follows the SkyPass key: rotating `SKYPASS_EC_PRIVATE_KEY`
 every Ticket QR already mailed or printed stops verifying. The ticket page,
 the mail's QR image (fetched when the mail is opened) and the app sign with
 the new key at once; a PDF saved before does not.
+A pass in Apple Wallet follows the SkyPass key too: its holder adds it again
+([skypass-apple-wallet.md](skypass-apple-wallet.md#ending-a-pass)).
 
 A rotation gives the new key the **next kid** ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)): `tk-e1` is the
 first, the new one `tk-e2`, and so on, never back. Before rotating, copy the

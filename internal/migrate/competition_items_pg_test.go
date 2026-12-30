@@ -46,7 +46,7 @@ func TestCompetitionItemsMigration(t *testing.T) {
 	if err := score(30000); err != nil {
 		t.Fatal(err)
 	}
-	for _, down := range []string{verdictSubtasksDown, competitionItemsDown} {
+	for _, down := range []string{competitionFlagsDown, verdictSubtasksDown, competitionItemsDown} {
 		if err := exec(readDown(t, down)); err != nil {
 			t.Fatalf("%s without a question: %v", down, err)
 		}
@@ -54,7 +54,7 @@ func TestCompetitionItemsMigration(t *testing.T) {
 	refused("a second live score after down", "competition_submissions_live_manual_idx", score(50000))
 	refused("a manual row without a value after down", "competition_submissions_check", exec(noValue, r.competition, r.stage, r.entrant))
 	if err := exec(`DELETE FROM schema_migrations WHERE version IN (` + competitionItemsVersion + `, ` + competitionItemsValidateVersion + `, ` +
-		verdictSubtasksVersion + `, ` + verdictSubtasksValidateVersion + `)`); err != nil {
+		verdictSubtasksVersion + `, ` + verdictSubtasksValidateVersion + `, ` + competitionFlagsVersion + `)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, competitionItemsVersion) || !recorded(t, pool, competitionItemsValidateVersion) {

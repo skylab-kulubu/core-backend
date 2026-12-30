@@ -183,10 +183,10 @@ func (s *MemoryStore) get(id uuid.UUID, includeArchived bool) (Competition, erro
 // caller holds mu.
 func (s *MemoryStore) withSeries(c Competition) Competition {
 	c = cloneCompetition(c)
-	c.ScorePresets, c.seriesTeam, c.seriesArchived = []scoring.Points{}, "", false
+	c.ScorePresets, c.seriesTeam, c.seriesArchived, c.seriesAggregation = []scoring.Points{}, "", false, ""
 	if c.SeriesID != nil {
 		sr := cloneSeries(s.series[*c.SeriesID])
-		c.ScorePresets, c.seriesTeam, c.seriesArchived = sr.ScorePresets, sr.OwnerTeam, sr.ArchivedAt != nil
+		c.ScorePresets, c.seriesTeam, c.seriesArchived, c.seriesAggregation = sr.ScorePresets, sr.OwnerTeam, sr.ArchivedAt != nil, sr.Aggregation
 	}
 	c.showComposite()
 	return c
@@ -982,5 +982,10 @@ func (s *MemoryStore) Adjustments(_ context.Context, competitionID uuid.UUID) ([
 
 // JudgedScores are none: what Entrants hand in is in the database alone.
 func (s *MemoryStore) JudgedScores(context.Context, uuid.UUID) ([]JudgedScore, error) {
+	return nil, nil
+}
+
+// Predictions are none, as JudgedScores.
+func (s *MemoryStore) Predictions(context.Context, uuid.UUID) ([]Prediction, error) {
 	return nil, nil
 }

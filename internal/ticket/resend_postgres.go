@@ -132,12 +132,13 @@ func queueResend(ctx context.Context, tx pgx.Tx, id uuid.UUID, requestHash strin
 	if _, err := tx.Exec(ctx, `INSERT INTO ticket_resends (ticket_id, n, renewed, request_hash) VALUES ($1, $2, $3, $4)`, id, n, renewed, hash); err != nil {
 		return Resend{}, err
 	}
-	// A row still waiting (the first mail, or an earlier resend) is taken
-	// over: it now sends this resend, under its key.
+	// A row still waiting (the first mail, an earlier resend, the waiting
+	// list's "Yer açıldı") is taken over, its kind too: it now sends this
+	// resend, under its key.
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO ticket_notifications (ticket_id, resend) VALUES ($1, $2)
+		INSERT INTO ticket_notifications (ticket_id, resend, kind) VALUES ($1, $2, 'created')
 		ON CONFLICT (ticket_id) DO UPDATE
-		SET resend = EXCLUDED.resend, created_at = now(), next_attempt_at = now(), attempts = 0, claimed_at = NULL`, id, n); err != nil {
+		SET resend = EXCLUDED.resend, kind = EXCLUDED.kind, created_at = now(), next_attempt_at = now(), attempts = 0, claimed_at = NULL`, id, n); err != nil {
 		return Resend{}, err
 	}
 	return Resend{N: n, Queued: true}, nil

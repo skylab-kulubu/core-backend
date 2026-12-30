@@ -11,7 +11,7 @@ import (
 )
 
 // A refusal and a row a day old are given up on the shared outbox counter
-// (docs/outbox-metrics.md); an unanswered guest mail is not. Not parallel:
+// (docs/outbox-metrics.md); an unanswered mail is tried again. Not parallel:
 // the counter is the process's.
 func TestGiveUpsAreCountedOnTheOutboxCounter(t *testing.T) {
 	ctx := context.Background()
@@ -25,9 +25,9 @@ func TestGiveUpsAreCountedOnTheOutboxCounter(t *testing.T) {
 	if report, err := e.svc.Pass(ctx); err != nil || report.Rejected != 1 {
 		t.Fatalf("%v %+v", err, report)
 	}
-	e.mail.err = mail.ErrMaybeDelivered
+	e.mail.err = &mail.SendError{}
 	e.welcome(e.member)
-	if report, err := e.svc.Pass(ctx); err != nil || report.Uncertain != 1 {
+	if report, err := e.svc.Pass(ctx); err != nil || report.Retried != 1 {
 		t.Fatalf("%v %+v", err, report)
 	}
 	late := newEnv(t, event.RuleCount)

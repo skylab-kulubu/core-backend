@@ -202,7 +202,7 @@ func TestPrivilegedGroupWritesLeaveOneAuditRowEach(t *testing.T) {
 	t.Parallel()
 	f := auditTree()
 	audit := teamaudit.NewMemory()
-	ident := ykIdent()
+	ident := adminIdent()
 	ident.Client = "admin-panel"
 	app := auditedApp(t, ident, f.dir, audit)
 	for i, w := range auditWrites(f) {
@@ -231,7 +231,7 @@ func TestGroupWritesStopWhenTheAuditRecordIsDown(t *testing.T) {
 	f := auditTree()
 	audit := teamaudit.NewMemory()
 	audit.SetUnavailable(true)
-	app := auditedApp(t, ykIdent(), f.dir, audit)
+	app := auditedApp(t, adminIdent(), f.dir, audit)
 	for _, w := range auditWrites(f) {
 		resp, body := auditRequest(t, app, w.method, w.target, w.body)
 		var problem struct {
@@ -363,7 +363,7 @@ func TestUnchangedDirectRolesLeaveNoRow(t *testing.T) {
 			t.Parallel()
 			f := auditTree()
 			audit := teamaudit.NewMemory()
-			app := auditedAppWith(t, ykIdent(), directRoleFaults{f.dir, tc.read, tc.role}, audit, identity.Options{})
+			app := auditedAppWith(t, adminIdent(), directRoleFaults{f.dir, tc.read, tc.role}, audit, identity.Options{})
 			roles := "/v1/users/" + f.service.String() + "/client-roles"
 			for _, call := range [][3]string{
 				{fiber.MethodPost, roles, `{"clientId":"core","role":"events:manage"}`},
@@ -377,5 +377,72 @@ func TestUnchangedDirectRolesLeaveNoRow(t *testing.T) {
 				t.Fatalf("ops %v rows %+v, want %v", ops, audit.Rows(), tc.ops)
 			}
 		})
+	}
+}
+
+// The deletion of a person and the end of their sessions over HTTP: who is
+// not in the ADMIN root gets 403 privileged_target for a privileged person,
+// and each request and refusal is one row of the Team audit record naming
+// the caller, the person and the client.
+func TestPersonDeletionAndLogoutAreGuardedAndRecorded(t *testing.T) {
+	dir, store := identity.NewMemory(), user.NewMemoryStore()
+	people := map[string]uuid.UUID{"/ADMIN": uuid.New(), "/UYELER/YK": uuid.New(), "/UYELER/ARGE/WEBLAB": uuid.New()}
+	for path, id := range people {
+		g := identity.Group{ID: uuid.NewString(), Name: path[strings.LastIndex(path, "/")+1:], Path: path}
+		dir.PutGroup(g)
+		dir.PutUser(identity.Person{ID: id, Email: id.String() + "@example.test"})
+		if _, _, err := user.NewService(store).Ensure(t.Context(), id, user.Profile{Email: id.String() + "@example.test"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := dir.AddMember(t.Context(), g.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		caller, target string
+		status         int
+		code           string
+		outcome        teamaudit.Outcome
+	}{
+		{"/UYELER/YK", "/ADMIN", fiber.StatusForbidden, "privileged_target", teamaudit.OutcomeDenied},
+		{"/UYELER/YK", "/UYELER/ARGE/WEBLAB", fiber.StatusNoContent, "", teamaudit.OutcomeOK},
+		{"/ADMIN", "/UYELER/YK", fiber.StatusNoContent, "", teamaudit.OutcomeOK},
+	} {
+		for _, call := range []struct {
+			method, suffix string
+			action         teamaudit.Action
+		}{
+			{fiber.MethodPost, "/logout", teamaudit.ActionUserLogout},
+			{fiber.MethodDelete, "", teamaudit.ActionUserDelete},
+		} {
+			audit := teamaudit.NewMemory()
+			h := NewIdentityHandler(identity.NewServiceWithOptions(identity.AuditedDirectory(dir, audit, t.Logf), store,
+				authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{
+					AccountErasureEnabled: true, AccessProjector: handlerDeletionProjector{}, TeamAudit: audit, People: dir,
+				}))
+			app := fiber.New()
+			app.Use(func(c fiber.Ctx) error {
+				c.Locals(authn.LocalsIdentity, authn.Identity{ID: people[tc.caller], Groups: []string{tc.caller}, Client: "admin"})
+				return c.Next()
+			})
+			app.Delete("/v1/users/:id", h.DeleteUser)
+			app.Post("/v1/users/:id/logout", h.LogoutAllSessions)
+			resp, err := app.Test(httptest.NewRequest(call.method, "/v1/users/"+people[tc.target].String()+call.suffix, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var problem struct{ Code string }
+			raw, _ := io.ReadAll(resp.Body)
+			_ = json.Unmarshal(raw, &problem)
+			name := tc.caller + " " + string(call.action) + " " + tc.target
+			if resp.StatusCode != tc.status || problem.Code != tc.code {
+				t.Errorf("%s: %d %s", name, resp.StatusCode, raw)
+			}
+			rows := audit.Rows()
+			if len(rows) != 1 || rows[0].Action != call.action || rows[0].Outcome != tc.outcome || rows[0].ErrorCode != tc.code ||
+				rows[0].Actor.ID != people[tc.caller] || rows[0].Actor.Client != "admin" || rows[0].TargetUserID != people[tc.target] {
+				t.Errorf("%s: rows %+v", name, rows)
+			}
+		}
 	}
 }

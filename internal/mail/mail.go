@@ -153,8 +153,13 @@ type SkyNotify struct {
 	// address alone.
 	EventStatusNotification bool
 	// EventChannels reads the channels each recipient allows for this
-	// kind of Event notification, once per attempt.
+	// kind of Event notification, once per attempt; while PhonePreferences is
+	// on, for the account notifications' kinds too.
 	EventChannels func(context.Context, string, []uuid.UUID) (map[uuid.UUID][]string, error)
+	// PhonePreferences lets the types of phonePreferences carry push for the
+	// people whose preference allows it (COMMUNICATION_PREFERENCE_PHONE). Off,
+	// every request is as it was without them.
+	PhonePreferences bool
 	// FeedbackRequestTemplateKey and FeedbackReminderTemplateKey address
 	// the feedback mails (docs/event-feedback.md); empty turns that mail
 	// off.

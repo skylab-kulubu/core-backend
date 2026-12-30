@@ -169,7 +169,8 @@ func planDay(ctx context.Context, tx pgx.Tx, day dueDay, now time.Time) (int, er
 }
 
 // SummaryState reports whether a summary of the day went to the claimed
-// one's address already, and whether the Event's attendance is closed.
+// one's address already ('uncertain' is an older release's row that may have
+// gone), and whether the Event's attendance is closed.
 func (q *PostgresQueue) SummaryState(ctx context.Context, claimed Mail) (told, closed bool, err error) {
 	err = q.pool.QueryRow(ctx, `
 		SELECT EXISTS (

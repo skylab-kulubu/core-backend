@@ -169,13 +169,12 @@ with the e-mail as a Mail attachment, to a member and a guest alike:
 - **Keeping:** core keeps no PDF; SkyNotify keeps the file only until the
   mail's outcome is written (its README, "Posta eki").
 
-Turning it on: SkyNotify with attachment support in production (#136, the
-23 November 2026 release), Gotenberg reachable (`GOTENBERG_URL`), then
+Turning it on: a SkyNotify that takes attachments and a reachable Gotenberg
+(`GOTENBERG_URL`), then
 `TICKET_PDF_ATTACHMENT=on` in core's environment (Dokploy, not a secret)
 and a redeploy. The startup line then ends `…, PDF attachment on` (`…, PDF
 attachment off` while it is off; `TICKET_PDF_ATTACHMENT is on but there is
-no Gotenberg` without a renderer). The first week after, look at the bounce
-count of the ticket mail ([ADR 0073](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0073-skymail-reads-bounces-from-its-own-sender-mailboxes-and-one-permanent-failure-suppresses.md) report).
+no Gotenberg` without a renderer).
 
 Rollback: `TICKET_PDF_ATTACHMENT=off` (or unset) and a redeploy: the mail
 goes without the file, as before. Nothing is stored, nothing to migrate; the
@@ -194,11 +193,12 @@ key stays `…:v1`.
 - The same key and body give SkyNotify's `Idempotent-Replayed`. A changed
   preference can yield `422 notification.idempotency_key_reused`. The earlier
   request counts as sent and the worker skips the retry without the PDF.
-- A guest's mail has no key (`/v1/mail_tasks/single` reads none). When it
-  went out and no answer came (a timeout, a dropped connection), SkyNotify may
-  have taken it, so it is **not** tried again: the row is done with, counted
-  as "unanswered". A send that never connected, or that SkyNotify answered with
-  an error, is tried again as above.
+- A guest's mail goes to `/v1/mail_tasks/single` under the same key, which
+  names the Ticket and never the address. SkyNotify keeps it for 72 hours, so
+  a mail that went out and got no answer (a timeout, a dropped connection) is
+  tried again: SkyNotify answers it with the first answer and mails once.
+  `422 mail_task.idempotency_key_reused` (the Event changed between the tries)
+  counts as sent.
 - Other `400` and `422` responses count as refused, except
   `notification.type_unknown`. Anything else (SkyNotify down, `401`,
   `403` before Keycloak gives core `skynotify:notifications:send`, `409` or
@@ -211,7 +211,7 @@ key stays `…:v1`.
 Each pass that did something logs one line of counts, never a person:
 
 ```text
-ticket notification: 3 sent, 1 dropped, 0 refused by SkyNotify, 0 given up, 0 tried again later, 0 guest mails unanswered and not tried again, 0 pdf_skipped
+ticket notification: 3 sent, 1 dropped, 0 refused by SkyNotify, 0 given up, 0 tried again later, 0 pdf_skipped
 ```
 
 ## Erasure

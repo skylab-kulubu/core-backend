@@ -147,7 +147,7 @@ not on `PATH`), after the template is seeded and
   person's id and when) is written before each mail. A second run mails
   nobody it holds. A mail SkyNotify refused is taken out of the ledger and
   goes on the next run; one sent without an answer stays in it and is never
-  sent again (SkyNotify's `/single` reads no idempotency key). A run stopped
+  sent again (the notice carries no Idempotency-Key). A run stopped
   (Ctrl-C, SIGTERM) before a mail reached SkyNotify takes that person's row
   out too. A Group list Keycloak read with a branch missing stops the run
   before anything is sent (exit 1, run it again).

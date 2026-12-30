@@ -42,15 +42,24 @@ func (e *InvalidError) Unwrap() error { return ErrInvalid }
 type Store interface {
 	Get(ctx context.Context, id uuid.UUID) (User, error)
 	Upsert(ctx context.Context, u User) (User, bool, error)
-	// UpdateProfile writes the editable profile. For a YTÜ-linked person it
-	// keeps the stored university, faculty and department whatever u holds;
-	// only SetYTUProfile writes those. It never writes the card UID: only
-	// SetStudentCardUID and anonymization do, so a profile write that read
-	// the row before a card removal cannot bring the card back.
-	UpdateProfile(ctx context.Context, u User) (User, error)
+	// UpdateProfile gives edit the row as stored and writes the editable
+	// profile edit leaves in it, all under the row's lock: of two writes at
+	// the same time the second edits what the first wrote. edit changes only
+	// what it is given (no request, no other read of the store, since the
+	// row is held meanwhile); its error ends the call with nothing written.
+	// An account that is not active is refused before edit.
+	//
+	// For a YTÜ-linked person it keeps the stored university, faculty and
+	// department whatever edit does; only SetYTUProfile writes those. It
+	// never writes the card UID: only SetStudentCardUID and anonymization
+	// do, so a profile write cannot bring a removed card back.
+	UpdateProfile(ctx context.Context, id uuid.UUID, edit func(*User) error) (User, error)
 	// SetYTUProfile stores what the YTÜ Microsoft login says and marks the
 	// person YTÜ-linked. It refuses an account that is not active.
 	SetYTUProfile(ctx context.Context, id uuid.UUID, p ytu.Profile) (User, error)
+	// Search is the active rows with q in the e-mail, the names (the full
+	// name included), the school e-mail, the Sky number or the username,
+	// the Turkish letters folded (FoldName), by last name.
 	Search(ctx context.Context, q string) ([]User, error)
 	FindByEmail(ctx context.Context, email string) ([]User, error)
 	FindByStudentCardUID(ctx context.Context, uid string) (User, error)
@@ -75,8 +84,8 @@ type Store interface {
 	ListDirectory(ctx context.Context, q DirectoryQuery) (DirectoryPage, error)
 }
 
-// DirectoryQuery is what ListDirectory reads: Search's case-insensitive
-// part match on Query (empty matches everyone), narrowed by the filters.
+// DirectoryQuery is what ListDirectory reads: Search's folded part match
+// on Query (empty matches everyone), narrowed by the filters.
 type DirectoryQuery struct {
 	Query string
 	// NamesOnly matches Query against the e-mail and the names alone, as

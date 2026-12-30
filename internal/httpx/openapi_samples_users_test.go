@@ -153,6 +153,8 @@ func TestOpenAPISampleUsersManagement(t *testing.T) {
 	audit.SetUnavailable(true)
 	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodDelete, person+"/client-roles?clientId=forms&role=skyforms:access", ""),
 		fiber.StatusServiceUnavailable, fiber.MethodDelete, "/users/{id}/client-roles")
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodPost, person+"/logout", ""), fiber.StatusServiceUnavailable, fiber.MethodPost, "/users/{id}/logout")
+	audit.SetUnavailable(false)
 	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodPost, person+"/logout", ""), fiber.StatusNoContent, fiber.MethodPost, "/users/{id}/logout")
 	wantDocumented(t, usersSampleCall(t, app, member, fiber.MethodDelete, person, ""), fiber.StatusForbidden, fiber.MethodDelete, "/users/{id}")
 	if own := wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodDelete, "/v1/users/"+ykID, ""), fiber.StatusConflict, fiber.MethodDelete, "/users/{id}"); !strings.Contains(string(own), `"code":"own_account"`) {

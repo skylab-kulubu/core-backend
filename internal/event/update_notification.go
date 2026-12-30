@@ -25,6 +25,7 @@ func (s *PostgresStore) NotifyUpdated(on bool) { s.notifyUpdated.Store(on) }
 // updateBefore is what the Event said before an Update, read under the
 // row's lock.
 type updateBefore struct {
+	updatedAt  time.Time
 	start, end *time.Time
 	location   string
 	// told: the Event was published and not over, so a change of it is
@@ -44,11 +45,11 @@ func readUpdateBefore(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*updateBefo
 	var note string
 	var extraRaw []byte
 	err := tx.QueryRow(ctx, `
-		SELECT e.start_date, e.end_date, e.location,
+		SELECT e.updated_at, e.start_date, e.end_date, e.location,
 			e.status = 'published' AND (`+endsAtSQL+` IS NULL OR `+endsAtSQL+` > now()),
 			COALESCE(e.name, ''), COALESCE(e.description, ''), COALESCE(e.attendee_note, ''), COALESCE(e.capacity, 0),
 			COALESCE(e.external_registration_url, ''), COALESCE(e.linkedin, ''), COALESCE(e.form_url, ''), e.extra_form_urls
-		FROM events e WHERE e.id = $1 AND e.archived_at IS NULL FOR UPDATE`, id).Scan(&b.start, &b.end, &b.location, &b.told,
+		FROM events e WHERE e.id = $1 AND e.archived_at IS NULL FOR UPDATE`, id).Scan(&b.updatedAt, &b.start, &b.end, &b.location, &b.told,
 		&d.Name, &d.Description, &note, &d.Capacity, &d.ExternalRegistrationURL, &d.Linkedin, &d.FormURL, &extraRaw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

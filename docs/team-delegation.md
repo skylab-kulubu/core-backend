@@ -24,11 +24,10 @@ caller's token.
   below for a Group they manage.
   It also turns on the Owner team inheritance below.
 
-Turn it on only after Privileged comes only from the fixed root paths ([authz-roles.md](authz-roles.md)) and the Team code check ([team-codes.md](team-codes.md)) are in production and the tree report
-([`team-structure-report`](team-structure-report.md)) shows no duplicate codes and no names with a `/` (security
-review of #227), and after the report's `-seed-retired` has written to
+Turn it on only after Privileged comes only from the fixed root paths ([authz-roles.md](authz-roles.md)) and the Team code check ([team-codes.md](team-codes.md)) are in place and the tree report
+([`team-structure-report`](team-structure-report.md)) shows no duplicate codes and no names with a `/`, and after the report's `-seed-retired` has written to
 `retired_team_codes` the codes the CMS's Teams and the sites' `TEAM_META`
-name without a Group (Forms stores none) (review of #227): core reads
+name without a Group (Forms stores none): core reads
 none of those systems, so a Sub-team code is checked against them only
 through that table ([team-codes.md](team-codes.md) rule 3). Read the report's (e) too: a
 protected `/UYELER` or area leaves every Team under it to Privileged, and
@@ -166,10 +165,8 @@ reason the 2026-10-12 exemption was taken back). Privileged roots and the
 Groups under them are no Team (`authz.TeamOf`), so no realm role opens
 them to a Leader.
 
-Production (Keycloak drift alarm, 2026-12-03) holds `USER` on `/UYELER`
-and top Teams' own names on them: with this rule they no longer shut every
-Team. The role cleanup still takes every Java-era realm role off the
-groups; until then a Team whose
+`USER` on `/UYELER` and a top Team's own name on it do not shut a Team. A
+Team whose
 chain holds one that protects stays Privileged's, and the report's (e)
 names it with the role. `authz.ClassifyRealmRole` answers `admin` for every
 realm role, for callers that name a role's class (the membership notice).
@@ -380,7 +377,7 @@ logo. The panel reads the current values from the Group's attributes
 
 The role cleanup ("Microsoft gibi"): access comes through Groups, and a role is mapped only where the rule allows it. These hold for every caller, Privileged included.
 
-- **No direct role on a person.** `POST /v1/users/{id}/client-roles` for a person answers `403 direct_role_not_allowed`, with a `detail`. A client's service account (Keycloak's `serviceAccountClientId`) still takes one. `DELETE /v1/users/{id}/client-roles` stays: the direct roles given before are taken off with it. Switch: `DIRECT_USER_ROLES=off|on`, `off` when unset (refused); any other value stops startup; `on` gives the route back as it was, as the way back. Both routes write a `user.roles` row in the Team audit record, a refused give a `denied` one ([team-audit.md](team-audit.md)).
+- **No direct role on a person.** `POST /v1/users/{id}/client-roles` for a person answers `403 direct_role_not_allowed`, with a `detail`. A client's service account (Keycloak's `serviceAccountClientId`) still takes one, from someone in the ADMIN root (403 `service_account` for anyone else). `DELETE /v1/users/{id}/client-roles` stays: the direct roles given before are taken off with it. Switch: `DIRECT_USER_ROLES=off|on`, `off` when unset (refused); any other value stops startup; `on` gives the route back as it was, as the way back. Both routes change a privileged person's roles, and `DELETE` a service account's, only for someone in the ADMIN root (403 `privileged_target`, `service_account`; [user-accounts.md](user-accounts.md#who)). Both write a `user.roles` row in the Team audit record, a refusal a `denied` one ([team-audit.md](team-audit.md)).
 - **Role placement.** `PUT /v1/groups/{id}/client-roles` adds a client role only to:
   - a Privileged root itself (`/ADMIN`, `/UYELER/YK`, …), not a Group under one (a YK duty group);
   - a top Team's Leader group (`/UYELER/<area>/<team>/LIDERLER` or `KOORDINATORLER`), not a Sub-team's;
@@ -530,7 +527,7 @@ its code; a change is a `team.create`, `team.code` or `team.delete` row.
   name rule ([team-codes.md](team-codes.md)) and must be free everywhere;
   `LIDERLER`, `KOORDINATORLER` and every name that starts like them
   (`LIDERLER-ESKI`) are `422 reserved_name` here for everyone: a Leader
-  group is made only by naming a Leader (review of #227).
+  group is made only by naming a Leader.
   The display names (Turkish required, at most 80 characters each) are
   written as `display_name_tr`/`display_name_en` in the same Keycloak write.
   Answers `201` with the Group.
@@ -645,7 +642,7 @@ roles (`client:role`) the Groups above give it after and before the move;
 
 `q` is at least 3 characters (400 otherwise, checked after the caller is
 allowed). Core's active accounts whose first name, last name or full name
-holds `q`, at most 10, ordered by name, with the address masked
+holds `q` (with or without the Turkish letters), at most 10, ordered by name, with the address masked
 (`a***@example.com`). An address matches only whole: a `q` that is a whole
 address answers only the accounts with that address, unmasked, and a part
 of an address matches nothing, so the mask cannot be read back one letter

@@ -35,7 +35,7 @@ type Mailer interface {
 
 // State is what the sync needs to know of a row.
 type State struct {
-	Email, FirstName, LastName, SkyNumber string
+	Email, FirstName, LastName, SchoolEmail, SkyNumber string
 	// Active is account_state = 'active'; the sync leaves any other row as
 	// it is.
 	Active bool
@@ -50,9 +50,14 @@ type Rows interface {
 	Lock(ctx context.Context) (release func(), ok bool, err error)
 	// States reads the rows of ids; a person without a row is missing.
 	States(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]State, error)
-	// FillMissing writes e-mail, first and last name where the active row
-	// has none, never over a value, and reports whether it wrote.
-	FillMissing(ctx context.Context, id uuid.UUID, email, firstName, lastName string) (bool, error)
+	// Now is the database's clock, which users.updated_at is set by.
+	Now(ctx context.Context) (time.Time, error)
+	// Follow writes p, what Keycloak holds of the person, to the active row
+	// where it differs, and answers the row after it; ok false when nothing
+	// was written. A blank in p never replaces a value. A value is replaced
+	// only in a row nobody wrote since readAt, when the pass began to read
+	// Keycloak; a blank in the row is filled either way.
+	Follow(ctx context.Context, id uuid.UUID, p Profile, readAt time.Time) (after Profile, ok bool, err error)
 	// TryWelcome readies the Welcome mail of an active row that is not
 	// marked and has an e-mail: it notes the row's first try
 	// (welcome_tried_at, and a random welcome_try_id, the mail's key at
@@ -69,6 +74,44 @@ type Rows interface {
 	// before before, whatever its state, and forgets the try; it answers how
 	// many.
 	ExpireWelcomeTries(ctx context.Context, before time.Time) (int, error)
+}
+
+// Profile is what Keycloak owns of a person and core keeps a copy of.
+type Profile struct {
+	Email, FirstName, LastName, SchoolEmail string
+}
+
+// profileOf is the person's Profile, a value of only spaces read as none.
+func profileOf(p identity.Person) Profile {
+	value := func(s string) string {
+		if strings.TrimSpace(s) == "" {
+			return ""
+		}
+		return s
+	}
+	return Profile{Email: value(p.Email), FirstName: value(p.FirstName), LastName: value(p.LastName), SchoolEmail: value(p.SchoolEmail)}
+}
+
+// wholeName is p without the names when Keycloak has one of them blank and the
+// row, before, does not: the two are one name, and "Ali Veli" with no last
+// name put over "Ali" "Veli" would read "Ali Veli Veli".
+func (p Profile) wholeName(before Profile) Profile {
+	if (p.FirstName == "" && before.FirstName != "") || (p.LastName == "" && before.LastName != "") {
+		p.FirstName, p.LastName = "", ""
+	}
+	return p
+}
+
+func (s State) profile() Profile {
+	return Profile{Email: s.Email, FirstName: s.FirstName, LastName: s.LastName, SchoolEmail: s.SchoolEmail}
+}
+
+// changes reports whether a row that holds before differs from what
+// Keycloak has, p.
+func (p Profile) changes(before Profile) bool {
+	differs := func(keycloak, row string) bool { return keycloak != "" && keycloak != row }
+	return differs(p.Email, before.Email) || differs(p.FirstName, before.FirstName) ||
+		differs(p.LastName, before.LastName) || differs(p.SchoolEmail, before.SchoolEmail)
 }
 
 // WelcomeTry is a row's first try of its Welcome mail: At, its random ID
@@ -107,14 +150,20 @@ type Report struct {
 	Seen     int
 	Created  int
 	Assigned int
-	Filled   int
-	Welcome  map[mail.WelcomeOutcome]int
-	Deferred int
-	Errors   int
+	// Filled rows had blanks filled and nothing replaced. Updated rows had a
+	// value replaced: EmailUpdated of them the e-mail, NameUpdated the first
+	// or last name.
+	Filled       int
+	Updated      int
+	EmailUpdated int
+	NameUpdated  int
+	Welcome      map[mail.WelcomeOutcome]int
+	Deferred     int
+	Errors       int
 }
 
 func (r Report) changed() bool {
-	if r.Created+r.Assigned+r.Filled+r.Deferred+r.Errors > 0 {
+	if r.Created+r.Assigned+r.Filled+r.Updated+r.Deferred+r.Errors > 0 {
 		return true
 	}
 	for _, n := range r.Welcome {
@@ -123,6 +172,24 @@ func (r Report) changed() bool {
 		}
 	}
 	return false
+}
+
+// followed counts a row Follow wrote: what it held before and after.
+func (r *Report) followed(before, after Profile) {
+	replaced := func(before, after string) bool { return before != "" && before != after }
+	email := replaced(before.Email, after.Email)
+	name := replaced(before.FirstName, after.FirstName) || replaced(before.LastName, after.LastName)
+	if email {
+		r.EmailUpdated++
+	}
+	if name {
+		r.NameUpdated++
+	}
+	if email || name || replaced(before.SchoolEmail, after.SchoolEmail) {
+		r.Updated++
+	} else {
+		r.Filled++
+	}
 }
 
 // GuestLinker links guest Tickets and certificates to the accounts their
@@ -238,8 +305,8 @@ func (w *Worker) pass(ctx context.Context) {
 	case err != nil:
 		w.logf(`{"event":"user_sync_failed","level":"warn","stage":%q,"seen":%d,"errors":%d}`, stageOf(err), report.Seen, report.Errors)
 	case report.changed():
-		w.logf(`{"event":"user_sync_pass","seen":%d,"created":%d,"sky_number_assigned":%d,"profile_filled":%d,"welcome_sent":%d,"welcome_refused":%d,"welcome_deferred":%d,"welcome_not_sent":%d,"welcome_unknown":%d,"welcome_expired":%d,"deferred":%d,"errors":%d}`,
-			report.Seen, report.Created, report.Assigned, report.Filled,
+		w.logf(`{"event":"user_sync_pass","seen":%d,"created":%d,"sky_number_assigned":%d,"profile_filled":%d,"profile_updated":%d,"email_updated":%d,"name_updated":%d,"welcome_sent":%d,"welcome_refused":%d,"welcome_deferred":%d,"welcome_not_sent":%d,"welcome_unknown":%d,"welcome_expired":%d,"deferred":%d,"errors":%d}`,
+			report.Seen, report.Created, report.Assigned, report.Filled, report.Updated, report.EmailUpdated, report.NameUpdated,
 			report.Welcome[mail.WelcomeSent], report.Welcome[mail.WelcomeRefused], report.Welcome[mail.WelcomeDeferred], report.Welcome[mail.WelcomeNotSent], report.Welcome[mail.WelcomeUnknown], report.Welcome[mail.WelcomeExpired],
 			report.Deferred, report.Errors)
 	}
@@ -266,9 +333,10 @@ func stageOf(err error) string {
 // cannot be read stops the pass before anything is written), leaves out
 // service accounts, and takes the people in the order Keycloak created them,
 // so Sky numbers follow sign-up order. For every enabled person it opens a
-// missing row and gives a Sky number (Ensure), fills blanks from Keycloak, and
-// sends the Welcome mail when the person is owed one. A failure on one person
-// is counted and the pass goes on. The next pass picks up whatever was left.
+// missing row and gives a Sky number (Ensure), brings the row's e-mail, names
+// and School e-mail to what Keycloak has (Follow), and sends the Welcome mail
+// when the person is owed one. A failure on one person is counted and the pass
+// goes on. The next pass picks up whatever was left.
 func (w *Worker) Pass(ctx context.Context) (Report, error) {
 	report := Report{Welcome: map[mail.WelcomeOutcome]int{}}
 	release, ok, err := w.rows.Lock(ctx)
@@ -292,6 +360,13 @@ func (w *Worker) Pass(ctx context.Context) (Report, error) {
 	if expired > 0 {
 		report.Welcome[mail.WelcomeExpired] += expired
 		outbox.GaveUp(outbox.UserWelcomes, outbox.Expired, expired)
+	}
+	// Whoever changes a name or an address writes Keycloak first and core
+	// after it. A row written since this moment may therefore be newer than
+	// the page its person is on: Follow leaves it to the next pass.
+	readAt, err := w.rows.Now(ctx)
+	if err != nil {
+		return report, &stageError{"database", err}
 	}
 	people, err := w.readAll(ctx)
 	if err != nil {
@@ -328,7 +403,7 @@ func (w *Worker) Pass(ctx context.Context) (Report, error) {
 				continue
 			}
 			u, _, err := w.accounts.Ensure(ctx, p.ID, user.Profile{
-				Email: p.Email, FirstName: p.FirstName, LastName: p.LastName, Username: p.Username,
+				Email: p.Email, FirstName: p.FirstName, LastName: p.LastName, Username: p.Username, SchoolEmail: p.SchoolEmail,
 			})
 			w.sleep(ctx, w.opDelay)
 			if errors.Is(err, user.ErrAccountBlocked) {
@@ -343,19 +418,19 @@ func (w *Worker) Pass(ctx context.Context) (Report, error) {
 			} else {
 				report.Created++
 			}
-			st = State{Email: u.Email, FirstName: u.FirstName, LastName: u.LastName, SkyNumber: u.SkyNumber, Active: true, Welcomed: st.Welcomed}
+			st = State{Email: u.Email, FirstName: u.FirstName, LastName: u.LastName, SchoolEmail: u.SchoolEmail, SkyNumber: u.SkyNumber, Active: true, Welcomed: st.Welcomed}
 		}
-		if (st.Email == "" && p.Email != "") || (st.FirstName == "" && p.FirstName != "") || (st.LastName == "" && p.LastName != "") {
-			filled, err := w.rows.FillMissing(ctx, p.ID, p.Email, p.FirstName, p.LastName)
+		if keycloak := profileOf(p).wholeName(st.profile()); keycloak.changes(st.profile()) {
+			after, wrote, err := w.rows.Follow(ctx, p.ID, keycloak, readAt)
 			if err != nil {
 				report.Errors++
 				continue
 			}
-			if filled {
-				report.Filled++
-				if st.Email == "" {
-					st.Email = p.Email
-				}
+			if wrote {
+				report.followed(st.profile(), after)
+				st.Email = after.Email
+			} else {
+				report.Deferred++
 			}
 		}
 		if !w.owed(p, st) {
@@ -518,6 +593,7 @@ func (w *Worker) record(report Report, err error) {
 	w.changes["created"] += int64(report.Created)
 	w.changes["sky_number_assigned"] += int64(report.Assigned)
 	w.changes["profile_filled"] += int64(report.Filled)
+	w.changes["profile_updated"] += int64(report.Updated)
 	for outcome, n := range report.Welcome {
 		w.welcome[outcome] += int64(n)
 	}
@@ -546,7 +622,7 @@ func (w *Worker) Prometheus() string {
 		fmt.Fprintf(&out, "skylab_user_sync_passes_total{result=%q} %d\n", result, w.passes[result])
 	}
 	out.WriteString("# TYPE skylab_user_sync_accounts_total counter\n")
-	for _, change := range []string{"created", "sky_number_assigned", "profile_filled"} {
+	for _, change := range []string{"created", "sky_number_assigned", "profile_filled", "profile_updated"} {
 		fmt.Fprintf(&out, "skylab_user_sync_accounts_total{change=%q} %d\n", change, w.changes[change])
 	}
 	out.WriteString("# TYPE skylab_user_sync_welcome_total counter\n")

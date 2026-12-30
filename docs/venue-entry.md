@@ -10,6 +10,10 @@ Event with a live Session a Venue entry is never counted for a certificate
 Venue entry first. On an Event with no live Session the Venue entry is the
 only attendance there is, and the certificate rule counts it
 ([certificate-rule.md](certificate-rule.md), "An Event with no Session").
+The Event's feedback form goes by the same measure
+([event-feedback.md](event-feedback.md)), and so does the refusal to cancel
+a Ticket that attended ([ticket-cancellation.md](ticket-cancellation.md)).
+In core the measure is `event.VenueAttendedSQL`.
 
 ## The door's mode: `entryMode`
 
@@ -155,8 +159,9 @@ The order, as the Session door's, all before any code is read:
    reads too (DK).
 
 Then the code, with the Session scan's answers: `401 ticket_qr_invalid` /
-`ticket_qr_expired`, `410 ticket_qr_superseded`, `404` for another Event's
-Ticket or none. A second entry the same day is `409 already_entered` with
+`ticket_qr_expired`, `410 ticket_qr_superseded`, `410
+skypass_apple_pass_revoked` for a revoked Apple Wallet pass, `404` for
+another Event's Ticket or none. A second entry the same day is `409 already_entered` with
 `name` (who is already in). The desk: `404` none, `409 ambiguous_match`
 (title "Ambiguous Match") more than one, `400 door_query_required` for
 neither `personId` nor `query`, `400 door_target_invalid` for a `personId`
@@ -185,6 +190,11 @@ too (`kind: "entry"`, `sessionId` the Session asked for), newest first,
 by it, apart from the day's entries (`GET /v1/events/{id}/entries`).
 Another `kind` is `400 invalid_query` (`param: "kind"`). Without it the
 answer is as above (sky-app reads it).
+
+Who works the door alone reads it, and writes at the Session's door, until a
+day after the Event and the Session have ended
+([ticket-qr.md](ticket-qr.md#the-doors-end)). A Session with no end ends a
+day after its start, else after its day's.
 
 ## sky-app
 

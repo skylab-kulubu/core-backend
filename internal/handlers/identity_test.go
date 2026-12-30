@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -31,6 +32,7 @@ func identityAppWithErasure(t *testing.T, ident authn.Identity, dir *identity.Me
 	svc := identity.NewServiceWithOptions(dir, store, authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{
 		AccountErasureEnabled: enabled,
 		AccessProjector:       handlerDeletionProjector{},
+		TeamAudit:             teamaudit.NewMemory(),
 	})
 	h := NewIdentityHandler(svc)
 	app := fiber.New()
@@ -67,6 +69,13 @@ func ykIdent() authn.Identity {
 		ID:     uuid.MustParse("11111111-1111-1111-1111-111111111111"),
 		Groups: []string{"/UYELER/YK"},
 	}
+}
+
+// adminIdent is ykIdent in the ADMIN root.
+func adminIdent() authn.Identity {
+	ident := ykIdent()
+	ident.Groups = []string{"/ADMIN"}
+	return ident
 }
 
 func TestListGroupsUnauthorized(t *testing.T) {

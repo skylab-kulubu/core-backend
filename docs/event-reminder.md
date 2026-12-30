@@ -101,8 +101,10 @@ holds more than ~7,000 active Tickets.
 - A member's key stays the same. SkyNotify replays its answer for the same
   body. A changed preference can yield `422 notification.idempotency_key_reused`,
   which counts as sent.
-- A guest's mail has no key. When it went out and no answer came, SkyNotify may
-  have taken it: counted as uncertain and not tried again.
+- A guest's mail goes to `/v1/mail_tasks/single` under the same key, so one
+  that went out and got no answer is tried again and the guest is mailed
+  once. `422 mail_task.idempotency_key_reused` counts as sent. (Rows of older
+  releases may hold the outcome `uncertain`: such a mail was not tried again.)
 - Other `400` and `422` responses are permanent refusals except
   `notification.type_unknown` (the type not seeded yet). That, and anything
   else (SkyNotify down, `401`, `403`, `409`, `404`), keeps the row, tried again
@@ -112,7 +114,7 @@ holds more than ~7,000 active Tickets.
 Each pass that did something logs one line of counts, never a person:
 
 ```text
-event reminder: 3 events and 212 tickets planned; 20 sent, 0 dropped, 1 skipped, 0 refused by SkyNotify, 0 expired, 0 guest mails unanswered and not tried again, 0 tried again later
+event reminder: 3 events and 212 tickets planned; 20 sent, 0 dropped, 1 skipped, 0 refused by SkyNotify, 0 expired, 0 tried again later
 ```
 
 ## Erasure

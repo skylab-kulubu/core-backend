@@ -26,6 +26,7 @@ type selfFixture struct {
 	member uuid.UUID
 	key    string
 	events event.Store
+	users  user.Store
 }
 
 func newSelfFixture(t *testing.T) selfFixture {
@@ -67,7 +68,7 @@ func newSelfFixtureMode(t *testing.T, mode doorqr.Mode) selfFixture {
 	if _, _, err := users.Upsert(ctx, user.User{ID: uuid.New(), Email: "alan@example.com", FirstName: "Alan", LastName: "Turing"}); err != nil {
 		t.Fatal(err)
 	}
-	return selfFixture{svc: svc, ev: ev, sess: sess, staff: authz.Principal{ID: staffID.String()}, member: member, key: mine.AccessKey, events: events}
+	return selfFixture{svc: svc, ev: ev, sess: sess, staff: authz.Principal{ID: staffID.String()}, member: member, key: mine.AccessKey, events: events, users: users}
 }
 
 func (f selfFixture) token(t *testing.T) string {

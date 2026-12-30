@@ -79,9 +79,10 @@ const (
 	// services.
 	DeletionStepEraseContactConsents DeletionStep = "erase_contact_consents"
 
-	// DeletionStepEraseSkyPassWallet withdraws the person's SkyPass passes
-	// from Google Wallet (docs/skypass-google-wallet.md), right after
-	// erase_contact_consents and before the services.
+	// DeletionStepEraseSkyPassWallet ends the person's SkyPass passes in
+	// Google Wallet (docs/skypass-google-wallet.md) and Apple Wallet
+	// (docs/skypass-apple-wallet.md), right after erase_contact_consents and
+	// before the services.
 	DeletionStepEraseSkyPassWallet DeletionStep = "erase_skypass_wallet"
 
 	// DeletionStepEraseCommunicationPreferences deletes the person's

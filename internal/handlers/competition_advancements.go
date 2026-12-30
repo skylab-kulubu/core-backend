@@ -71,7 +71,7 @@ type stageAddBody struct {
 //	@Param			id		path		string							true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionStageCreateRequest	true	"Ad, puanlama ve tarihler"
 //	@Success		201		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body) ya da girdi hatalı (competition_invalid; reason: name_required, name_too_long, strategy_unknown, stage_config_invalid, stage_dates_invalid, stage_start_required, too_many_stages, normalization_required; ayar hatasında fields)"
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body) ya da girdi hatalı (competition_invalid; reason: name_required, name_too_long, strategy_unknown, stage_config_invalid, stage_dates_invalid, stage_start_required, too_many_stages, normalization_required, series_needs_rank_points; ayar hatasında fields)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -112,7 +112,7 @@ type stageArchiveBody struct {
 //	@Param			stageId	path		string							true	"Aşama"		format(uuid)
 //	@Param			body	body		CompetitionStageArchiveRequest	true	"Kaldırma nedeni"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required), çok uzun ya da kalan aşamanın puanları yarışmanın serisinde toplanamaz (competition_invalid; reason: reason_too_long, series_needs_rank_points)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil ya da kaldırılmış (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
@@ -262,7 +262,7 @@ type stageWeightBody struct {
 // SetComposite is PUT /v1/competitions/{id}/composite.
 //
 //	@Summary		Birleşik puan kuralını seç
-//	@Description	Birden çok aşamalı yarışmanın sonucunun nasıl hesaplanacağını ve aşama ağırlıklarını birlikte yazar; kural bütündür, verilmeyen alan eskisinden kalmaz. last_stage (varsayılan) son aşamanın sıralamasıdır. weighted_sum aşama puanlarını ağırlıklarıyla toplar: weights her aşama için bir yüzdedir (0-100) ve toplamı 100'dür; normalization max puanı aşamanın en yükseğine böler (eksi puan 0 alır; en yükseği sıfırın üstünde değilse herkes 0 alır), minmax en düşüğü 0, en yükseği 1 yapar (hepsi eşitse 1), none puanı olduğu gibi alır ve yalnız bütün aşamalar aynı yöntem ve aynı hazır kuralla (preset) puanlanıyorsa seçilir (normalization_required). rank_points her aşamadaki dereceye rankPoints'teki puanı verir. En yüksek puan ve dereceler, geçemeyenler dahil o aşamadaki herkese göredir. Sonuçta yalnız son aşamadakiler sıralanır; bir aşamada puanı olmayan orada 0 alır. Eşit toplamda son aşamadaki derece ayırır, o da eşitse derece paylaşılır. Yarışma başladıktan sonra ya da aşamalarda canlı bir puan ya da gönderim varken reason zorunludur (reason_required). Aşama sıralamaları ve ilan edilmiş sürümler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Birden çok aşamalı yarışmanın sonucunun nasıl hesaplanacağını ve aşama ağırlıklarını birlikte yazar; kural bütündür, verilmeyen alan eskisinden kalmaz. last_stage (varsayılan) son aşamanın sıralamasıdır. weighted_sum aşama puanlarını ağırlıklarıyla toplar: weights her aşama için bir yüzdedir (0-100) ve toplamı 100'dür; normalization max puanı aşamanın en yükseğine böler (eksi puan 0 alır; en yükseği sıfırın üstünde değilse herkes 0 alır), minmax en düşüğü 0, en yükseği 1 yapar (hepsi eşitse 1), none puanı olduğu gibi alır ve yalnız bütün aşamalar aynı yöntem ve aynı hazır kuralla (preset) puanlanıyorsa seçilir (normalization_required). Hata ölçüsüyle (rmse, mae) puanlanan ya da jüri puanı z-puanına (zscore) çevrilen bir aşama varsa yalnız minmax seçilir (normalization_required). rank_points her aşamadaki dereceye rankPoints'teki puanı verir. En yüksek puan ve dereceler, geçemeyenler dahil o aşamadaki herkese göredir. Sonuçta yalnız son aşamadakiler sıralanır; bir aşamada puanı olmayan orada 0 alır. Eşit toplamda son aşamadaki derece ayırır, o da eşitse derece paylaşılır. Yarışma başladıktan sonra ya da aşamalarda canlı bir puan ya da gönderim varken reason zorunludur (reason_required). Aşama sıralamaları ve ilan edilmiş sürümler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				setCompetitionComposite
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -271,7 +271,7 @@ type stageWeightBody struct {
 //	@Param			id		path		string						true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionCompositeRequest	true	"Kural, ağırlıklar ve nedeni"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body), puan ya da ağırlık geçersiz (invalid_points), ağırlık verilen aşama bu yarışmanın değil (unknown_stage), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: composite_kind_invalid, composite_needs_stages, normalization_invalid, normalization_required, stage_weights_invalid, rank_points_invalid, reason_too_long)"
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body), puan ya da ağırlık geçersiz (invalid_points), ağırlık verilen aşama bu yarışmanın değil (unknown_stage), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: composite_kind_invalid, composite_needs_stages, normalization_invalid, normalization_required, stage_weights_invalid, rank_points_invalid, series_needs_rank_points, reason_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"

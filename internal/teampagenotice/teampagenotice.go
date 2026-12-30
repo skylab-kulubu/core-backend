@@ -237,8 +237,8 @@ func send(ctx context.Context, cfg Config, at time.Time, d *due, to teammail.Rec
 		report.Sent++
 		return nil
 	case errors.Is(err, mail.ErrMaybeDelivered):
-		// The row stays: SkyNotify may have taken it, and /single reads no
-		// idempotency key, so a second try could mail the person twice.
+		// The row stays: SkyNotify may have taken it, and the notice carries
+		// no Idempotency-Key, so a second try could mail the person twice.
 		report.Unknown++
 		return nil
 	}

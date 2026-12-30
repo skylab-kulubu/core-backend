@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
@@ -174,6 +175,93 @@ func runComposite(t *testing.T, f fixture) {
 	}
 	_, err = s.rule(t, weighted(scoring.NormalizeNone), 50, 50)
 	wantErr(t, "a plain sum of two presets", err, competition.ErrNormalizationRequired)
+}
+
+// A Stage scored by errors, 0 at best, goes into a sum by the least and the
+// highest alone: any other way the 0 of who sent nothing is worth as much as the
+// best, or more (TestNobodyGainsBySendingNothing).
+func TestErrorsAreSummedByMinAndMax(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, memoryStore)
+	f.svc = competition.NewService(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithPredictions())
+	s := f.several(t, "Ada")
+	scored := func(stage uuid.UUID, metric string) error {
+		t.Helper()
+		_, err := s.svc.UpdateStage(t.Context(), agcLeader, s.id, stage, competition.StageInput{Strategy: new("metric"), Config: json.RawMessage(`{"metric":"` + metric + `"}`), Reason: "Ölçü"})
+		return err
+	}
+	for _, stage := range []uuid.UUID{s.first, s.final} {
+		if err := scored(stage, "accuracy"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, how := range []string{scoring.NormalizeNone, scoring.NormalizeMax} {
+		if _, err := s.rule(t, weighted(how), 50, 50); err != nil {
+			t.Fatalf("%s of two shares: %v", how, err)
+		}
+	}
+	wantErr(t, "an error under the highest", scored(s.first, "rmse"), competition.ErrErrorsNeedMinMax)
+	if _, err := s.rule(t, weighted(scoring.NormalizeMinMax), 50, 50); err != nil {
+		t.Fatal(err)
+	}
+	for stage, metric := range map[uuid.UUID]string{s.first: "mae", s.final: "mae"} {
+		if err := scored(stage, metric); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, how := range []string{scoring.NormalizeNone, scoring.NormalizeMax} {
+		_, err := s.rule(t, weighted(how), 50, 50)
+		wantErr(t, how+" of two errors", err, competition.ErrErrorsNeedMinMax)
+		wantErr(t, how+" of two errors, as the code", err, competition.ErrNormalizationRequired)
+	}
+	if _, err := s.rule(t, places(3, 1)); err != nil {
+		t.Errorf("by the place: %v", err)
+	}
+}
+
+// So does a Stage where the judges' points count as z-scores, about half of them
+// below 0: such a rule takes no such Stage, nor such a Stage the rule.
+func TestZScoresAreSummedByMinAndMax(t *testing.T) {
+	t.Parallel()
+	p := newPanel(t, "Ada")
+	judged := func(stage uuid.UUID, normalization string) error {
+		t.Helper()
+		_, err := p.svc.UpdateStage(t.Context(), agcLeader, p.id, stage, competition.StageInput{Strategy: new("rubric"), Config: json.RawMessage(`{"preset":"weighted","normalization":"` + normalization + `"}`), Reason: "Jüri"})
+		return err
+	}
+	sums := []string{scoring.NormalizeNone, scoring.NormalizeMax}
+	for _, stage := range []uuid.UUID{p.first, p.final} {
+		if err := judged(stage, "none"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, how := range sums {
+		if _, err := p.rule(t, weighted(how), 50, 50); err != nil {
+			t.Fatalf("%s of two judges' points: %v", how, err)
+		}
+	}
+	wantErr(t, "z-scores under the highest", judged(p.first, "zscore"), competition.ErrZScoresNeedMinMax)
+	_, err := p.svc.AddStage(t.Context(), agcLeader, p.id, competition.AddStageInput{Name: "Son", Strategy: "rubric", Config: []byte(`{"preset":"devpost","normalization":"zscore"}`)})
+	wantErr(t, "another Stage of z-scores", err, competition.ErrZScoresNeedMinMax)
+	if _, err := p.rule(t, weighted(scoring.NormalizeMinMax), 50, 50); err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range []uuid.UUID{p.first, p.final} {
+		if err := judged(stage, "zscore"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, how := range sums {
+		_, err := p.rule(t, weighted(how), 50, 50)
+		wantErr(t, how+" of z-scores", err, competition.ErrZScoresNeedMinMax)
+		wantErr(t, how+" of z-scores, as the code", err, competition.ErrNormalizationRequired)
+	}
+	if _, err := p.rule(t, places(3, 1)); err != nil {
+		t.Errorf("by the place: %v", err)
+	}
+	if _, err := p.rule(t, competition.Composite{Kind: scoring.LastStage}); err != nil {
+		t.Errorf("the last Stage: %v", err)
+	}
 }
 
 func TestServiceCompositeResult(t *testing.T) {

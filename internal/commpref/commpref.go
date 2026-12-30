@@ -3,7 +3,7 @@
 // (duyuru, haber) a person wants, per source (club-wide or one team), with
 // one master switch per channel (the Duyuru tercihi of ADR 0067), and the
 // signed one-click link of every such mail that turns its categories off;
-// and which of an Event's notifications reach a person's phone (events.go).
+// and which notifications reach a person's phone (events.go, phone.go).
 // Only explicit choices are stored; everything else is computed from the
 // current Keycloak team tree. Transactional messages never read them. See
 // docs/communication-preferences.md.
@@ -88,7 +88,7 @@ func (c Category) String() string {
 	switch c.Scope {
 	case ScopeAll:
 		return string(ScopeAll)
-	case ScopeClub, ScopeEvent:
+	case ScopeClub, ScopeEvent, ScopeAccount:
 		return string(c.Scope) + ":" + string(c.Kind)
 	}
 	return string(ScopeTeam) + ":" + c.GroupID + ":" + string(c.Kind)
@@ -124,8 +124,9 @@ type Channel string
 
 const (
 	ChannelEmail Channel = "email"
-	// ChannelPush is a notification on the person's phone. Only the Event
-	// categories and its own master switch have it (events.go): News has no
+	// ChannelPush is a notification on the person's phone. The Event
+	// categories, its own master switch (events.go) and, while they are on,
+	// the switches of phone.go have it: News has no
 	// push, so it is not one of Channels.
 	ChannelPush Channel = "push"
 )

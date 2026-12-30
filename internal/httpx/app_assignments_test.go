@@ -65,7 +65,7 @@ func newAppsEnvWith(t *testing.T, on bool, change func(*identity.Options)) *dele
 	policy := authz.DefaultPolicy()
 	policy.AppAssignments = on
 	az := authz.NewAuthorizer(policy)
-	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: e.audit, AppAudit: e.audit, AdminGroups: e.dir, AppAssignments: on}
+	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: e.audit, AppAudit: e.audit, AdminGroups: e.dir, People: e.dir, AppAssignments: on}
 	change(&options)
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Identity = identity.NewServiceWithOptions(identity.AuditedDirectory(e.dir, e.audit, nil), e.users, az, options)
@@ -355,7 +355,7 @@ func TestDirectRoleDropsTheSeatSearchCacheAndTells(t *testing.T) {
 		audit.Writer = o.TeamAudit
 		o.TeamAudit, o.DirectUserRoles, o.RoleNotices = audit, true, true
 	})
-	picker, yk := e.appToken("member"), e.appToken("yk")
+	picker, yk, admin := e.appToken("member"), e.appToken("yk"), e.appToken("admin")
 	if err := e.dir.AddGroupClientRole(context.Background(), e.ids["/UYELER/ARGE/WEBLAB"], formsSeat); err != nil {
 		t.Fatal(err)
 	}
@@ -368,14 +368,15 @@ func TestDirectRoleDropsTheSeatSearchCacheAndTells(t *testing.T) {
 		}
 		return slices.ContainsFunc(people, func(p identity.Person) bool { return p.ID == e.people["mobMember"] })
 	}
+	by := yk
 	give := func(who string) {
 		t.Helper()
-		got := e.send(yk, fiber.MethodPost, "/v1/users/"+e.people[who].String()+"/client-roles", `{"clientId":"forms","role":"skyforms:access"}`)
+		got := e.send(by, fiber.MethodPost, "/v1/users/"+e.people[who].String()+"/client-roles", `{"clientId":"forms","role":"skyforms:access"}`)
 		wantStatus(t, "give "+who, got, fiber.StatusNoContent, "")
 	}
 	take := func(who string) {
 		t.Helper()
-		got := e.send(yk, fiber.MethodDelete, "/v1/users/"+e.people[who].String()+"/client-roles?clientId=forms&role=skyforms:access", "")
+		got := e.send(by, fiber.MethodDelete, "/v1/users/"+e.people[who].String()+"/client-roles?clientId=forms&role=skyforms:access", "")
 		wantStatus(t, "take "+who, got, fiber.StatusNoContent, "")
 	}
 	if found() {
@@ -398,7 +399,9 @@ func TestDirectRoleDropsTheSeatSearchCacheAndTells(t *testing.T) {
 	}
 	wantTold("a person", true, true)
 
-	// Known by Keycloak's link to its client, or by its name alone.
+	// Known by Keycloak's link to its client, or by its name alone; ADMIN's
+	// to change.
+	by = admin
 	e.people["named"] = uuid.New()
 	e.dir.PutUser(identity.Person{ID: e.people["named"], Username: "service-account-skymail"})
 	for _, who := range []string{"service", "named"} {
@@ -407,6 +410,7 @@ func TestDirectRoleDropsTheSeatSearchCacheAndTells(t *testing.T) {
 		wantTold(who, false, false)
 	}
 
+	by = yk
 	// Their Team has the role: one more way to it is no news, whichever way
 	// it is given. What is taken is settled when it is told.
 	give("member")

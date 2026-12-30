@@ -68,7 +68,7 @@ func (s *SkyNotify) TeamWork(ctx context.Context, typ, key string, n TeamWork) e
 	}
 	recipients := make([]NotificationRecipient, len(n.People))
 	for i, p := range n.People {
-		channels := append([]string{}, p.Channels...)
+		channels := teamChannels(typ, p.Channels)
 		recipients[i] = NotificationRecipient{Sub: p.Person, AllowedChannels: &channels}
 	}
 	variables := map[string]any{"TeamName": n.TeamName, "TeamId": n.TeamID}

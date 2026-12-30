@@ -119,6 +119,11 @@ type Input struct {
 	// Judged is what judges gave what each Entrant handed in, one for a judge
 	// and an Entrant. Only what counts: AsOf leaves none of it out.
 	Judged []JudgeScore
+	// Predictions are the scored files of predictions (Metric). Private is
+	// whether their private scores rank: only on the organizers' table and in
+	// the result. Without it the table is the one everybody may see.
+	Predictions []Prediction
+	Private     bool
 	// Adjustments are the Stage's penalties and bonuses, not revoked.
 	Adjustments []Adjustment
 	// AsOf leaves out every row that occurred after it. Zero leaves out
@@ -145,6 +150,9 @@ type Standing struct {
 	// PartiallyJudged is whether fewer judges scored the Entrant than there
 	// have to be, or some of them not on every criterion (Rubric).
 	PartiallyJudged bool
+	// PublicScore is the best score on the public rows where Score is on the
+	// private ones (Metric), before the adjustments; nil anywhere else.
+	PublicScore *Points
 }
 
 // ItemResult is what an Entrant did on one Item.
@@ -243,6 +251,8 @@ func init() {
 	Register(Manual{})
 	Register(Problems{})
 	Register(Rubric{})
+	Register(Metric{})
+	Register(CTF{})
 }
 
 // Register adds a strategy under its key. Two with one key is a mistake in
@@ -263,8 +273,14 @@ func Lookup(key string) (Strategy, bool) {
 // SameScale reports whether the scores of two Stages are points of one kind,
 // which add up as they are: by one strategy, and one preset and normalization
 // of it. An icpc score counts questions, a fixed one their points; a judge's
-// points and how far they are from that judge's mean are two kinds as well.
+// points and how far they are from that judge's mean are two kinds as well, and
+// so are two metrics.
 func SameScale(strategy string, config json.RawMessage, other string, otherConfig json.RawMessage) bool {
+	if strategy == StrategyMetric && other == StrategyMetric {
+		a, _ := ReadMetric(config)
+		b, _ := ReadMetric(otherConfig)
+		return a.Metric == b.Metric
+	}
 	return strategy == other && scaleOf(config) == scaleOf(otherConfig)
 }
 

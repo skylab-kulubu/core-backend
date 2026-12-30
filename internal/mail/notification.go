@@ -199,8 +199,9 @@ type NotificationRecipient struct {
 }
 
 // ErrMaybeDelivered is a send that went out and got no answer: SkyNotify may
-// have taken it. The guest's mail has no idempotency key (/single reads none),
-// so it is not tried again: a second try could mail the guest twice.
+// have taken it. Only a mail sent without an Idempotency-Key answers it (the
+// erased account's last mail, the team page notice): a second try could mail
+// the person twice. A keyed one is tried again under its key instead.
 var ErrMaybeDelivered = errors.New("mail: SkyNotify may have taken the mail; no answer came")
 
 // NotificationSource is where the notification came from.
@@ -224,6 +225,10 @@ func (s *SkyNotify) notify(ctx context.Context, kind, idempotencyKey string, n N
 		return ErrTemplateUnconfigured
 	}
 	preference := eventPreferenceKind(kind, n.Type)
+	ofEvent := preference != ""
+	if !ofEvent && s.PhonePreferences {
+		preference = phonePreference(kind, n)
+	}
 	if preference != "" {
 		if s.EventChannels == nil {
 			return &SendError{}
@@ -241,6 +246,9 @@ func (s *SkyNotify) notify(ctx context.Context, kind, idempotencyKey string, n N
 			channels := allowed[sub]
 			if channels == nil {
 				return &SendError{}
+			}
+			if set := n.Recipients[i].AllowedChannels; set != nil && !ofEvent {
+				channels = withPush(*set, channels)
 			}
 			n.Recipients[i].AllowedChannels = &channels
 		}
@@ -303,8 +311,9 @@ func answerCode(body []byte) string {
 
 // TicketCreated tells a new Ticket's holder: a registered holder by a
 // Notification to their subject (inbox and e-mail, as SkyNotify's type says),
-// idempotent under idempotencyKey; a guest, who has no subject SkyNotify could
-// take, by the type's e-mail template alone (/v1/mail_tasks/single).
+// a guest, who has no subject SkyNotify could take, by the type's e-mail
+// template alone (/v1/mail_tasks/single); both idempotent under
+// idempotencyKey.
 // attachments (the Ticket's PDF, docs/ticket-created-notification.md) go
 // with the e-mail either way; none sends the body of before.
 // The variables are not all text: TicketNoteParts is a list
@@ -380,8 +389,8 @@ func (s *SkyNotify) CoOrganizer(ctx context.Context, typ, idempotencyKey string,
 }
 
 // tellHolder posts typ to a Ticket holder: a Notification to a registered
-// holder's subject under idempotencyKey, the type's template by address to a
-// guest. A guest's mail that went out with no answer is ErrMaybeDelivered.
+// holder's subject, the type's template by address to a guest, both under
+// idempotencyKey, so a send that got no answer may be tried again.
 func (s *SkyNotify) tellHolder(ctx context.Context, kind, typ, idempotencyKey string, holder TicketHolder, vars map[string]string, source NotificationSource, expiresAt *time.Time, attachments []Attachment) error {
 	variables := make(map[string]any, len(vars))
 	for name, value := range vars {
@@ -417,10 +426,6 @@ func (s *SkyNotify) tellHolderVariables(ctx context.Context, kind, typ, idempote
 	if s.noBaseURL() {
 		return ErrTemplateUnconfigured
 	}
-	token, err := s.Tokens.Token(ctx)
-	if err != nil || token == "" {
-		return &SendError{}
-	}
 	task := map[string]any{
 		"template_key":        typ,
 		"recipient_email":     holder.Email,
@@ -430,14 +435,29 @@ func (s *SkyNotify) tellHolderVariables(ctx context.Context, kind, typ, idempote
 	if len(attachments) > 0 {
 		task["attachments"] = attachments
 	}
-	status, reached := s.postReached(ctx, kind, token, task)
-	switch {
-	case succeeded(status):
-		return nil
-	case status == 0 && reached:
-		return ErrMaybeDelivered
+	return s.postByAddress(ctx, kind, idempotencyKey, task)
+}
+
+// postByAddress posts task to /v1/mail_tasks/single under idempotencyKey,
+// for a person SkyNotify is given by address (a guest). SkyNotify keeps the
+// key for 72 hours, so a try that got no answer (a SendError without a
+// status) is safe to repeat: a mail it took is answered again and not sent
+// twice. The key under another body, 422 mail_task.idempotency_key_reused,
+// says the first try went (the Event changed since): nil, sent.
+func (s *SkyNotify) postByAddress(ctx context.Context, kind, idempotencyKey string, task map[string]any) error {
+	token, err := s.Tokens.Token(ctx)
+	if err != nil || token == "" {
+		return &SendError{}
 	}
-	return &SendError{Status: status}
+	status, _, code := s.postTask(ctx, kind, token, idempotencyKey, task)
+	if succeeded(status) {
+		return nil
+	}
+	refused := &SendError{Status: status, Code: code}
+	if idempotencyKey != "" && status == http.StatusUnprocessableEntity && refused.KeyReused() {
+		return nil
+	}
+	return refused
 }
 
 // TicketHolder is whom a Ticket mail goes to: a registered holder's subject,

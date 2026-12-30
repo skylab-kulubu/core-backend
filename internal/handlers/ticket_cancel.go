@@ -62,7 +62,7 @@ type ticketCancelBody struct {
 // cancelled answers 200 as it is.
 //
 //	@Summary		Bileti iptal et
-//	@Description	Biletin sahibi kendi biletini iptal eder: etkin bileti etkinlik başlayana dek, bekleme listesindekini etkinlik bitene dek (sonra 409 ticket_cancel_closed); gövde okunmaz; bilet postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Başkasının biletini işletmeci iptal eder: etkinlik bitene dek (sonra 409 event_ended); reason isteğe bağlı (en çok 500 karakter), notify true sahibine postayla söyler (bilet durum postaları açıkken). Yoklaması alınmış bilet (ticket_checked_in) ve yarışma katılımcısının bileti (ticket_in_competition) iptal edilmez. Zaten iptal edilmiş bilet olduğu gibi 200 döner. İşletmecinin iptali ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable. Bileti okuyamayan kişi 404 alır (bilet yokmuş gibi). Yetki: biletin sahibi, ya da etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
+//	@Description	Biletin sahibi kendi biletini iptal eder: etkin bileti etkinlik başlayana dek, bekleme listesindekini etkinlik bitene dek (sonra 409 ticket_cancel_closed); gövde okunmaz; bilet postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Başkasının biletini işletmeci iptal eder: etkinlik bitene dek (sonra 409 event_ended); reason isteğe bağlı (en çok 500 karakter), notify true sahibine postayla söyler (bilet durum postaları açıkken). Katılmış bilet (yoklaması alınmış; canlı oturumu olmayan etkinlikte mekân girişi olan; ticket_checked_in, önce giriş geri alınır) ve yarışma katılımcısının bileti (ticket_in_competition) iptal edilmez. Zaten iptal edilmiş bilet olduğu gibi 200 döner. İşletmecinin iptali ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable. Bileti okuyamayan kişi 404 alır (bilet yokmuş gibi). Yetki: biletin sahibi, ya da etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
 //	@ID				cancelTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -75,7 +75,7 @@ type ticketCancelBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Bileti okuyabilir ama iptal edemez (ör. Privileged okuyucu)"
 //	@Failure		404		{object}	openapi.Problem	"Bilet yok, okunamıyor ya da görülemeyen taslağın"
-//	@Failure		409		{object}	openapi.Problem	"Sahibi için iptal süresi geçti (ticket_cancel_closed), etkinlik bitti (event_ended), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
+//	@Failure		409		{object}	openapi.Problem	"Sahibi için iptal süresi geçti (ticket_cancel_closed), etkinlik bitti (event_ended), katılmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/tickets/{id}/cancel [post]

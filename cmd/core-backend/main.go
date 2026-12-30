@@ -34,6 +34,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
 	"github.com/skylab-kulubu/core-backend/internal/consoleaudit"
@@ -422,12 +423,36 @@ func main() {
 		obslog.Fatal(err)
 	}
 	log.Printf("competition judging: %s (COMPETITION_JUDGING)", onOffWord(judgingOn))
+	if authzPolicy.CompetitionMetric, err = onOff(os.Getenv, "COMPETITION_METRIC"); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition metric: %s (COMPETITION_METRIC)", onOffWord(authzPolicy.CompetitionMetric))
+	flagKey, err := competitionFlagsOn(os.Getenv, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// What a copied Competition cannot be scored with while it is off.
+	var unscored []string
+	if !judgingOn {
+		unscored = append(unscored, scoring.StrategyRubric)
+	}
+	if !authzPolicy.CompetitionMetric {
+		unscored = append(unscored, scoring.StrategyMetric)
+	}
+	if flagKey == nil {
+		unscored = append(unscored, scoring.StrategyCTF)
+	}
+	teamSignupOn, err := onOff(os.Getenv, "COMPETITION_TEAM_SIGNUP")
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition team signup: %s (COMPETITION_TEAM_SIGNUP)", onOffWord(teamSignupOn))
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
 	groupNames := teamcode.NewRules(authzPolicy)
 	users := user.NewPostgresStore(pool)
-	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(judgingOn))
+	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(unscored...))
 	seasons := season.NewPostgresStore(pool)
 	tickets := ticket.NewPostgresStore(pool)
 	competitors := competitor.NewPostgresStore(pool)
@@ -478,6 +503,9 @@ func main() {
 			privateConfig.Transit.Mount, privateConfig.Transit.Key, privateConfig.Bucket.Bucket, privateConfig.LinkOrigin)
 	} else {
 		log.Printf("private media: off (%s is not true); private purposes are refused", media.PrivateEnabledEnv)
+	}
+	if authzPolicy.CompetitionMetric && !privateConfig.Enabled {
+		obslog.Fatalf("COMPETITION_METRIC=on needs %s=true: answer keys and predictions are private files", media.PrivateEnabledEnv)
 	}
 	// Work that deletes by object key alone reaches the private bucket for
 	// a private object through blobs.
@@ -945,6 +973,10 @@ func main() {
 		obslog.Fatal(err)
 	}
 	communicationPreferences.SetTrackingMode(trackingMode)
+	if err := setPhonePreferences(os.Getenv, communicationPreferences); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("phone notification preferences: %s (%s)", onOffWord(communicationPreferences.Phone()), commpref.PhoneEnv)
 	log.Print(commpref.TrackingStartupLine(trackingMode))
 	// App preferences (ADR 0081, docs/app-preferences.md). Without a client
 	// map their routes are not served; the erasure step still deletes a
@@ -1053,6 +1085,28 @@ func main() {
 	}
 	wallet := skypass.NewWallet(walletConfig, walletAPI, skypass.NewPostgresWalletStore(pool), users, skypass.WalletOptions{Logf: log.Printf})
 
+	passKey, err := loadSkyPassKey(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// SkyPass in Apple Wallet (SKYPASS_APPLE_WALLET_*,
+	// docs/skypass-apple-wallet.md). Off unless enabled: its routes answer
+	// 503 and the door reads no Apple Wallet code. Erasure ends a person's
+	// pass either way.
+	appleWalletConfig, err := skypass.AppleWalletConfigFromEnv(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	if appleWalletConfig.Enabled {
+		log.Printf("skypass apple wallet: on (%s, certificates valid until %s)", appleWalletConfig.PassTypeID, appleWalletConfig.Credentials.ValidUntil().UTC().Format(time.DateOnly))
+		if !appleWalletConfig.Credentials.ValidAt(time.Now()) {
+			log.Print("WARNING: skypass apple wallet: the certificates are not valid now; no new pass is issued, the passes already on phones still open the door")
+		}
+	} else {
+		log.Printf("skypass apple wallet: off (%s is not true)", skypass.AppleWalletEnabledEnv)
+	}
+	appleWallet := skypass.NewAppleWallet(appleWalletConfig, passKey, skypass.NewPostgresAppleWalletStore(pool), users, skypass.AppleWalletOptions{Logf: log.Printf})
+
 	workerEnabled, erasureConfig, err := accountErasureStartup(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1114,7 +1168,7 @@ func main() {
 				AccessBlocker:            gate,
 				Services:                 serviceErasure,
 				ContactConsents:          consents,
-				SkyPassWallet:            wallet,
+				SkyPassWallet:            skypass.WalletEraser{Apple: appleWallet, Google: wallet},
 				CommunicationPreferences: communicationPreferences,
 				AppPreferences:           appPreferences,
 				Anonymized:               publicResults.Forget,
@@ -1137,7 +1191,7 @@ func main() {
 	var sky *mail.SkyNotify
 	if base != "" && realm != "" && os.Getenv("KEYCLOAK_CLIENT_ID") != "" && os.Getenv("KEYCLOAK_CLIENT_SECRET") != "" {
 		sky = newSkyNotify(base, realm, os.Getenv("KEYCLOAK_CLIENT_ID"), os.Getenv("KEYCLOAK_CLIENT_SECRET"), os.Getenv("SKYNOTIFY_URL"), skyNotifyTimeout)
-		sky.EventChannels = communicationPreferences.NotificationChannels
+		followPreferences(sky, communicationPreferences)
 		sky.TemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_WELCOME_TEMPLATE_KEY", mail.DefaultWelcomeTemplateKey)
 		sky.CertificateTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_CERTIFICATE_TEMPLATE_KEY", mail.DefaultCertificateTemplateKey)
 		sky.AwardCertificateTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_AWARD_CERTIFICATE_TEMPLATE_KEY", mail.DefaultAwardCertificateTemplateKey)
@@ -1182,8 +1236,7 @@ func main() {
 
 	// The user sync (docs/user-sync.md): every few minutes it pages through
 	// Keycloak's accounts, opens the core row and Sky number of anyone core
-	// has none for, fills a row's blank e-mail and names from Keycloak, and
-	// sends the Welcome mail once to accounts created since
+	// has none for, brings a row's e-mail and names to Keycloak's, and sends the Welcome mail once to accounts created since
 	// WELCOME_MAIL_SINCE. It is the only sender of the Welcome mail; a first
 	// request (JIT) and an admin's new user wake it. One pass at a time across
 	// replicas (a database advisory lock).
@@ -1294,11 +1347,6 @@ func main() {
 	var render certificate.Renderer
 	if baseURL := gotenbergURL(); baseURL != "" {
 		render = &certificate.Gotenberg{BaseURL: baseURL}
-	}
-
-	passKey, err := loadSkyPassKey(os.Getenv)
-	if err != nil {
-		obslog.Fatal(err)
 	}
 
 	doorQR, err := doorQRGate(os.Getenv, passKey)
@@ -1441,6 +1489,7 @@ func main() {
 		ProblemReportImages: reportImages,
 		ProblemReportPeople: screenshotUploaders,
 		ProblemReportApps:   screenshotApps,
+		CompetitionMetric:   authzPolicy.CompetitionMetric,
 	})
 	certSvc := certificate.NewServiceWithOptions(certs, tickets, events, users, az, render, sky, certificate.Options{
 		PublicAPIOrigin:  os.Getenv("PUBLIC_API_ORIGIN"),
@@ -1506,6 +1555,13 @@ func main() {
 		eventmail.MaintainSnapshotRetention(workers, mailSnapshots, sky, time.Hour, func(err error) {
 			log.Printf("event mail snapshot retention: %v", err)
 		})
+		// The Events' lists follow their Tickets, so that a send scheduled
+		// for later goes to the attendees of that moment
+		// (docs/event-mail-list.md). One replica keeps them at a time.
+		listKeeper := eventmail.NewKeeper(eventmail.NewPostgresListedEvents(pool), tickets, users, sky, sessionlock.New(pool, "core-backend event mail lists"))
+		worker("event mail lists", listKeeper.Run(workers, eventmail.KeepInterval, func(err error) {
+			log.Printf("event mail lists: %v", err)
+		}))
 	}
 
 	urlStore := shorturl.NewPostgresStore(pool)
@@ -1750,11 +1806,26 @@ func main() {
 	}
 	// Who scores that (docs/competition-judging.md).
 	var competitionJudging *competition.Judging
-	var judged []competition.Option
+	var scored []competition.Option
 	if judgingOn {
 		judges := competition.NewPostgresJudging(pool)
 		competitionJudging = competition.NewJudging(competitionSubmissions, judges, clubMembers, users)
-		judged = append(judged, competition.WithJudging(judges))
+		scored = append(scored, competition.WithJudging(judges))
+	}
+	// The files of predictions core scores (docs/competition-predictions.md).
+	var competitionPredictions *competition.Predictions
+	if authzPolicy.CompetitionMetric {
+		predictions := competition.NewPostgresPredictions(pool)
+		files := competition.PredictionMedia{Store: mediaStore, Linker: media.NewLinker(mediaStore), Objects: privateStorage}
+		competitionPredictions = competition.NewPredictions(competitions, events, az, predictions, files)
+		scored = append(scored, competition.WithPredictions())
+		worker("competition predictions", competition.NewPredictionScorer(predictions, files).Run(workers, log.Printf))
+	}
+	// The tasks solved by their flags (docs/competition-flags.md).
+	var competitionFlags *competition.Flags
+	if flagKey != nil {
+		competitionFlags = competition.NewFlags(competitions, events, az, competition.NewPostgresFlags(pool, flagKey), competition.WithPublic(publicResults))
+		scored = append(scored, competition.WithFlags())
 	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
@@ -1843,6 +1914,7 @@ func main() {
 		Membership:            identity.JoinMembershipNotifiers(teamMembership, managementTermsNotifier(terms)),
 		GroupRoles:            groupRolesNotice,
 		PrivilegedRoots:       privilegedRoots,
+		People:                dir,
 		GroupNames:            &groupNames,
 		TeamCodes:             teamcode.NewPostgresLedger(pool),
 		Delegation:            delegation,
@@ -1864,6 +1936,12 @@ func main() {
 			media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}),
 		YearMembers: yearMembers,
 	})
+	// The teams the competitors make themselves
+	// (docs/competition-team-signup.md).
+	var competitionTeamSignup *competition.TeamSignup
+	if teamSignupOn {
+		competitionTeamSignup = competition.NewTeamSignup(competitions, events, az, identityService, competition.NewPostgresTeamSignup(pool))
+	}
 	if newsSvc != nil {
 		prepareNewsNotices(newsNotices, sky.NewsNoticeConfigured(), newsSvc, &newsnotice.Sender{
 			Records: news.NewPostgresStore(pool), Mailer: sky, Directory: dir, People: teammail.DirectoryPeople{Directory: dir, Accounts: users},
@@ -2014,6 +2092,7 @@ func main() {
 			CoOrganizersWrite: coOrganizersWrite,
 			FormsLinked:       formCollects,
 			FormAccess:        formAccess,
+			OpenAccount:       ticket.AccountOpener(users, dir),
 			Audit:             teamAudit,
 			Groups:            dir,
 		}),
@@ -2026,10 +2105,13 @@ func main() {
 		Competitors:            competitor.NewService(competitors, events, az, competitor.WithCompetitions(competitions)),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
-		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, append(judged, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults))...),
+		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, append(scored, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults))...),
 		PublicCompetitions:     publicResults,
 		CompetitionSubmissions: competitionSubmissions,
 		CompetitionJudging:     competitionJudging,
+		CompetitionPredictions: competitionPredictions,
+		CompetitionTeamSignup:  competitionTeamSignup,
+		CompetitionFlags:       competitionFlags,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,
@@ -2039,8 +2121,8 @@ func main() {
 		Raffles:                raffles,
 		EventMessages:          eventMessages,
 		Certificates:           certSvc,
-		SkyPass:                skypass.NewServiceWithWallet(users, az, skypass.NewSigner(passKey, skypass.DefaultTTL), wallet),
-		SkyPassWalletMetrics:   wallet,
+		SkyPass:                skypass.NewServiceWithWallets(users, az, skypass.NewSigner(passKey, skypass.DefaultTTL), wallet, appleWallet),
+		SkyPassWalletMetrics:   joinedMetrics{wallet, appleWallet},
 		UserSync:               userSync,
 		EventMail:              eventmail.New(events, tickets, users, lists, az, mailSnapshots),
 		ParseToken:             parse,

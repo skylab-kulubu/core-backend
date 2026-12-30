@@ -44,6 +44,40 @@ func FoldName(s string) string {
 	return b.String()
 }
 
+// foldedLetters are the letters nameFold folds to: each stands for more
+// than one spelling.
+var foldedLetters = func() map[rune]bool {
+	letters := map[rune]bool{}
+	for _, folded := range nameFold {
+		letters[folded] = true
+	}
+	return letters
+}()
+
+// FoldPattern is word as an infix pattern, "*" for any run of characters,
+// for a search that lower-cases but does not fold (Keycloak's): every letter
+// with more than one spelling (foldedLetters) is a "*", so "isik" and "Işık"
+// are both "*k*" and find each other. It finds more than it should; the
+// caller matches what came back by FoldName.
+func FoldPattern(word string) string {
+	pattern := []rune{'*'}
+	for _, r := range FoldName(word) + "*" {
+		if foldedLetters[r] {
+			r = '*'
+		}
+		if r != '*' || pattern[len(pattern)-1] != '*' {
+			pattern = append(pattern, r)
+		}
+	}
+	return string(pattern)
+}
+
+// foldsToNothing is a query that is not empty but folds to nothing: it
+// finds nobody, not everybody.
+func foldsToNothing(query string) bool {
+	return query != "" && FoldName(query) == ""
+}
+
 // nameSearchUpper ends the range of a prefix: no name has a character past
 // it, so prefix <= name < prefix+nameSearchUpper is "name starts with prefix"
 // in byte order (text_pattern_ops).

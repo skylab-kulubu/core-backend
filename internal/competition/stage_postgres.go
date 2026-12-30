@@ -114,8 +114,11 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 		if !allowed(c.Status, scoreStatuses) {
 			return ErrStatus
 		}
+		if err := holdOwnSeries(ctx, tx, competitionID); err != nil {
+			return err
+		}
 		list := []Competition{c}
-		if err := stagesOf(ctx, tx, list); err != nil {
+		if err := errors.Join(seriesOf(ctx, tx, list), stagesOf(ctx, tx, list)); err != nil {
 			return err
 		}
 		old, err := queryStage(ctx, tx, competitionID, stageID)
@@ -127,6 +130,9 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 			return err
 		}
 		if ledger.judged, err = queryJudgedScores(ctx, tx, competitionID); err != nil {
+			return err
+		}
+		if ledger.predictions, err = queryPredictions(ctx, tx, `p.stage_id = $1 ORDER BY p.submitted_at, p.id`, stageID); err != nil {
 			return err
 		}
 		st := old

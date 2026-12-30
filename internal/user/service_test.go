@@ -513,7 +513,7 @@ func TestMemoryProfileWriteDoesNotRestoreARemovedCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale.Phone = "+905551112233"
-	got, err := store.UpdateProfile(ctx, stale)
+	got, err := store.UpdateProfile(ctx, id, func(u *User) error { *u = stale; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

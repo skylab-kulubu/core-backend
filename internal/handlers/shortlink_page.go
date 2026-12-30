@@ -114,8 +114,8 @@ var (
 	shortLinkPageCSP = "default-src 'none'; style-src 'sha256-" + shortLinkStyleHash() + "'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	shortLinkPage404 = shortLinkPage("404", "Bu sayfa yok",
 		"Afişteki bağlantı eksik okunmuş olabilir; QR'ı yeniden okut ya da adresi kontrol et.", shortLinkScene404)
-	shortLinkPage410 = shortLinkPage("410", "Bu bağlantının süresi doldu",
-		"Etkinlik bitti, bağlantı da onunla kapandı; güncel etkinlikler ana sayfada.", shortLinkScene410)
+	shortLinkPage410 = shortLinkPage("410", "Bu bağlantı kapatıldı",
+		"Artık bir yere gitmiyor; güncel etkinlikler ana sayfada.", shortLinkScene410)
 )
 
 func shortLinkStyleHash() string {

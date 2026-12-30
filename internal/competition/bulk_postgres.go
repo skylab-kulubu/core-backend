@@ -91,12 +91,11 @@ func (s *PostgresStore) SetManualScores(ctx context.Context, w ManualScores) ([]
 // cameSQL is whether the Ticket t of Event e came, by the certificate rule's
 // measure (docs/certificate-rule.md): a check-in at a live Session, or on an
 // Event with no live Session, whose door writes no check-in, a Venue entry.
-const cameSQL = `CASE WHEN ` + event.LiveSessionsSQL + `
-	THEN EXISTS (SELECT 1 FROM ticket_checkins ci
+const cameSQL = `(EXISTS (SELECT 1 FROM ticket_checkins ci
 		JOIN sessions cs ON cs.id = ci.session_id AND cs.archived_at IS NULL AND NOT cs.cancelled
 		JOIN event_days cd ON cd.id = cs.event_day_id AND cd.archived_at IS NULL
 		WHERE ci.ticket_id = t.id)
-	ELSE EXISTS (SELECT 1 FROM venue_entries v WHERE v.ticket_id = t.id) END`
+	OR ` + event.VenueAttendedSQL + `)`
 
 // holderGoneSQL is holderGone for the Ticket t.
 const holderGoneSQL = `CASE WHEN t.ticket_type = 'REGISTERED'

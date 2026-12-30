@@ -119,6 +119,9 @@ func (s *PostgresStore) ChangeStages(ctx context.Context, competitionID uuid.UUI
 		if c.ArchivedAt != nil {
 			return ErrNotFound
 		}
+		if err := holdOwnSeries(ctx, tx, competitionID); err != nil {
+			return err
+		}
 		list, err := withRelated(ctx, tx, []Competition{c})
 		if err != nil {
 			return err
@@ -131,7 +134,7 @@ func (s *PostgresStore) ChangeStages(ctx context.Context, competitionID uuid.UUI
 		if err != nil {
 			return err
 		}
-		w, err := change(list[0], l, past)
+		w, err := change(list[0], l.organizers(), past)
 		if err != nil || w.Kind == "" {
 			return err
 		}

@@ -418,7 +418,8 @@ func give(all []Award, rows []ResultRow) awarding {
 
 // ranOwn are the Entrants of rows with an Award who have a member that ran
 // the Competition: one of people, who added an Entrant, scored or adjusted in
-// it, or who made a change in its lifecycle record.
+// it, or who made a change in its lifecycle record. What a competitor did about
+// their own team (audit.BasisEntrant) runs nothing.
 func (l stageLedger) ranOwn(rows []ResultRow, history []HistoryEvent, people []uuid.UUID) []uuid.UUID {
 	ran := map[uuid.UUID]bool{}
 	add := func(ids ...*uuid.UUID) {
@@ -438,7 +439,9 @@ func (l stageLedger) ranOwn(rows []ResultRow, history []HistoryEvent, people []u
 		add(a.RecordedBy, a.RevokedBy)
 	}
 	for _, h := range history {
-		add(h.ActorID)
+		if h.Basis != audit.BasisEntrant {
+			add(h.ActorID)
+		}
 	}
 	members := map[uuid.UUID][]Member{}
 	for _, e := range l.entrants {

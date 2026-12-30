@@ -15,12 +15,11 @@ const cdnPurgeQueueConns = 2
 
 // NewCDNPurgeQueuePool opens the purge queue's own connections to the
 // database at connString; core gives the queue a PostgresStore over it.
-// The queue must not share core's pool: a blob purge holds one of its
-// connections in a transaction whose reference check takes SHARE locks
-// (on users, events, …) while it deletes the object, and the delete queues
-// the address. Requests waiting on those locks can hold every other
-// connection of a shared pool, and the queue's insert would then wait for
-// one until the purge's timeout, with the locks held all the while. Two
+// The queue must not share core's pool: the staging sweeper holds one of its
+// connections in a transaction, with the upload's row locked, while it
+// deletes the object, and the delete queues the address. Under load every
+// other connection of a shared pool can be taken, and the queue's insert
+// would then wait for one with that row locked all the while. Two
 // connections of its own never wait on core's.
 func NewCDNPurgeQueuePool(ctx context.Context, connString string) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(connString)

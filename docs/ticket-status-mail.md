@@ -27,7 +27,11 @@ widens the kind check), in the transaction that cancels the Ticket. The
 queue keeps one row per Ticket (`ticket_id` its key): a mail of the Ticket
 still waiting ("Biletin hazır", "Bekleme listesindesin") becomes the
 cancellation's, since it is no longer news; a cancellation that tells
-nobody drops it, as before. The row keeps no person: the address is read
+nobody drops it, as before. The other way round too: a Ticket restored or
+registered again while its cancellation's mail still waits takes the row
+over as "Biletin hazır" (its new link and QR), so the holder gets that one
+mail and never hears of a cancellation that no longer stands. The row keeps
+no person: the address is read
 when the mail goes. The plan proposed a separate `ticket_mails` table;
 the waiting list (#409) had already given this queue its `kind`, so the
 cancellation is one more kind of it.
@@ -45,7 +49,7 @@ doubling to 30 min, a day): see ticket-created-notification.md.
   cancelled or archived Event's, or one over (only a published Event that
   is not over is told of).
 - Member: `POST /v1/notifications` (inbox and e-mail); guest:
-  `POST /v1/mail_tasks/single`. Key
+  `POST /v1/mail_tasks/single`, both under the key
   `core:event.ticket-cancelled:<ticketId>:q<qrVersion>`: a Ticket restored
   and cancelled again (a new QR version) is told again.
 - Variables, every one always (SkyNotify renders with `missingkey=error`):

@@ -43,3 +43,11 @@ func EffectiveEntryMode(chosen *EntryMode, liveSessions bool) EntryMode {
 const LiveSessionsSQL = `EXISTS (SELECT 1 FROM event_days ld
 	JOIN sessions ls ON ls.event_day_id = ld.id AND ls.archived_at IS NULL AND NOT ls.cancelled
 	WHERE ld.event_id = e.id AND ld.archived_at IS NULL)`
+
+// VenueAttendedSQL is whether the Ticket t of the Event e has its attendance
+// from the door: the Event has no live Session, so the certificate rule
+// counts its Venue entries (docs/certificate-rule.md, "An Event with no
+// Session"), and the Ticket has one. On an Event with a live Session it is
+// false: a Venue entry is never attendance there.
+const VenueAttendedSQL = `(NOT ` + LiveSessionsSQL + `
+	AND EXISTS (SELECT 1 FROM venue_entries v WHERE v.ticket_id = t.id))`

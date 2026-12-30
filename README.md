@@ -282,9 +282,9 @@ most:
   There are no `/internal` routes; the one route the edge hides is `GET /v1/metrics` (Prometheus text), which core
   itself also refuses to requests that came through the edge or from outside its own container (only 127.0.0.1
   and ::1 are answered).
-- **Reference:** there is no OpenAPI file in this repository yet. A shared API reference page (Scalar) at the root
-  of `api.yildizskylab.com` is being prepared and is not live yet. Until then each area's document under
-  [`docs/`](docs) is the contract.
+- **Reference:** the OpenAPI document is [`internal/openapi/openapi.json`](internal/openapi/openapi.json); a running
+  core serves it at `/v1/openapi.json`. The shared API reference page is the root of `https://api.yildizskylab.com`.
+  The rules behind the routes are in each area's document under [`docs/`](docs).
 
 | Area | Routes (prefix) | Documents |
 |---|---|---|
@@ -293,7 +293,7 @@ most:
 | Tickets and the door | `/v1/events/{id}/applications…`, `/v1/tickets`, `/v1/door`, `/v1/public/tickets/{key}`, `/v1/attendance-displays/{displayKey}/current` | [ticket-page](docs/ticket-page.md), [venue-entry](docs/venue-entry.md), [guest-apply](docs/guest-apply.md) |
 | Certificates | `/v1/certificates`, `/v1/certificate-templates`, `/v1/certificate-template-bindings`, `/v1/certificate-assets`, `/v1/certificate-fonts`, `/v1/certificate-batches`, `/v1/public/certificates/{serial}` | [certificate-rule](docs/certificate-rule.md), [mobile-certificates-v2](docs/mobile-certificates-v2.md) |
 | Competitions | `/v1/competitions`, `/v1/series`, `/v1/competitors` | [competitions](docs/competitions.md), [mobile-competitions](docs/mobile-competitions.md) |
-| SkyPass | `/v1/skypass` (card, QR, verify, wallet, `jwks`), `/v1/door/jwks` | [skypass-card](docs/skypass-card.md), [skypass-google-wallet](docs/skypass-google-wallet.md) |
+| SkyPass | `/v1/skypass` (card, QR, verify, wallet, `jwks`), `/v1/door/jwks` | [skypass-card](docs/skypass-card.md), [skypass-google-wallet](docs/skypass-google-wallet.md), [skypass-apple-wallet](docs/skypass-apple-wallet.md) |
 | People and Teams | `/v1/users`, `/v1/groups`, `/v1/teams`, `/v1/management-memberships`, `/v1/access-reviews`, `/v1/apps`, `/v1/client-roles`, `/v1/team-audit-records` | [user-accounts](docs/user-accounts.md), [team-delegation](docs/team-delegation.md), [app-assignments](docs/app-assignments.md) |
 | Team workspace | `/v1/workspaces` | [team-workspace](docs/team-workspace.md) |
 | News | `/v1/news` | [news-workflow](docs/news-workflow.md) |
@@ -362,6 +362,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `GOTENBERG_URL`, `PDF_TOOLS_URL`, `PUBLIC_API_ORIGIN`, `PUBLIC_VERIFY_ORIGIN`, `CERTIFICATE_*` | `http://gotenberg:3000`, unset | PDFs and public addresses | [certificate-pdf-address](docs/certificate-pdf-address.md) |
 | `ACCOUNT_ACCESS_GATE_MODE`, `ACCOUNT_ACCESS_REDIS_*` | `off` | the account access gate | [account-access-gate](docs/account-access-gate.md) |
 | `ACCOUNT_ERASURE_*`, `ACCOUNT_DELETION_*`, `RETENTION_SWEEP_MODE`, `NEWS_RETENTION`, `CLUB_MEMBERSHIP_RETENTION`, `PERIODIC_DESTRUCTION_INTERVAL` | off | erasure and periodic destruction | [account-lifecycle](docs/account-lifecycle.md), [retention-sweep](docs/retention-sweep.md) |
+| `COMMUNICATION_PREFERENCE_PHONE` | `off` | the phone's switches for memberships, account security and team tasks | [communication-preferences](docs/communication-preferences.md#phone-notifications) |
 | `CONTACT_CONSENT_*`, `COMMUNICATION_*`, `APP_PREFERENCE_CLIENTS` | off while the key is unset | consents and preferences | [contact-consents](docs/contact-consents.md), [communication-preferences](docs/communication-preferences.md) |
 | `ACCESS_REVIEWS_MODE` | `off` | Access reviews | [access-reviews](docs/access-reviews.md) |
 | `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_NOTICES`, `TEAM_*_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
@@ -371,6 +372,9 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `PUBLIC_COMPETITIONS`, `PUBLIC_COMPETITIONS_CACHE_TTL`, `PUBLIC_COMPETITIONS_LIVE_TTL` | off, 60s, 10s | The published competition results and the open tables for anyone, how long an answer is kept in memory, and how long a live table is | [public-competitions](docs/public-competitions.md) |
 | `COMPETITION_SUBMISSIONS` | off | The links and files an entrant hands in for a competition's stage | [competition-submissions](docs/competition-submissions.md) |
 | `COMPETITION_JUDGING` | off | Judges who score what the entrants handed in; needs `COMPETITION_SUBMISSIONS=on` | [competition-judging](docs/competition-judging.md) |
+| `COMPETITION_METRIC` | off | Files of predictions core scores against an answer key; needs `MEDIA_PRIVATE_ENABLED=true` | [competition-predictions](docs/competition-predictions.md) |
+| `COMPETITION_TEAM_SIGNUP` | off | Teams that competitors open themselves and join with their captain's code | [competition-team-signup](docs/competition-team-signup.md) |
+| `COMPETITION_CTF`, `COMPETITION_FLAG_KEY` (secret) | off, unset | Tasks entrants solve by their flags, and the key the flags are stored with; off without it | [competition-flags](docs/competition-flags.md) |
 | `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |
 | `SECURITY_NOTIFICATION` | `off` | telling a person that their password, a key or an e-mail address changed | [account-security-notices](docs/account-security-notices.md) |
 | `RECORD_NOTIFICATION` | `off` | telling a person what others did to their own records | [record-notices](docs/record-notices.md) |
@@ -423,6 +427,12 @@ and `to` the newest recorded version before and after, `recorded` the versions f
 recorded, `ahead` a database newer than the image); on failure `"ok":false` and `"error"`.
 `DATABASE_MIGRATIONS_MODE=off` starts the server without touching the schema; `apply` (the default, unset) migrates at
 start-up as before. With the job, the server runs with `off` and a role that only reads and writes.
+
+**An older image on a newer schema.** After a release is taken back the database keeps its migrations.
+A database newer than the image does not stop it: the image applies nothing, changes no row and serves
+(`"ahead":true` in the report). The release relies on it to go back to the image before. It says that the image
+starts, not that each query of it still works: a migration that drops or renames what the image before reads waits
+for a later release.
 
 ### Commands
 
@@ -554,6 +564,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [event-copy](docs/event-copy.md) ·
 [event-drafts](docs/event-drafts.md) ·
 [event-location](docs/event-location.md) ·
+[event-mail-list](docs/event-mail-list.md) ·
 [event-map](docs/event-map.md) ·
 [event-registration-closure](docs/event-registration-closure.md) ·
 [event-reminder](docs/event-reminder.md) ·
@@ -577,6 +588,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [offline-door](docs/offline-door.md) ·
 [skypass-card](docs/skypass-card.md) ·
 [skypass-google-wallet](docs/skypass-google-wallet.md) ·
+[skypass-apple-wallet](docs/skypass-apple-wallet.md) ·
 [ticket-access-key-and-code](docs/ticket-access-key-and-code.md) ·
 [ticket-cancellation](docs/ticket-cancellation.md) ·
 [ticket-created-notification](docs/ticket-created-notification.md) ·

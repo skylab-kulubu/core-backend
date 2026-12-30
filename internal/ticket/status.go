@@ -16,8 +16,9 @@ var (
 	// active: the door refuses it (409 ticket_cancelled, ticket_waitlisted).
 	ErrTicketCancelled  = errors.New("ticket: cancelled")
 	ErrTicketWaitlisted = errors.New("ticket: waitlisted")
-	// ErrTicketCheckedIn is a Ticket with a check-in: it is not cancelled
-	// (undo the check-in first).
+	// ErrTicketCheckedIn is a Ticket that attended, by a check-in or, on
+	// an Event with no live Session, a Venue entry: it is not cancelled
+	// (undo that first).
 	ErrTicketCheckedIn = errors.New("ticket: checked in")
 	// ErrTicketInCompetition is a Ticket of a Competition's current
 	// Entrant (ADR 0068): it is not cancelled.
@@ -97,12 +98,21 @@ func FormsStatusOf(fromForm bool, status *string, rejectedAt *time.Time) string 
 }
 
 // CancelBlockStore reads which of the Tickets ids no cancellation may
-// touch (PostgresStore, MemoryStore): one with a check-in, or of a
-// Competition's current Entrant, as Cancel refuses them
+// touch (PostgresStore, MemoryStore): one that attended (a check-in, or
+// VenueAttendanceStore's), or of a Competition's current Entrant, as Cancel
+// refuses them
 // (ErrTicketCheckedIn, ErrTicketInCompetition). Only the blocked ones are
 // in the answer.
 type CancelBlockStore interface {
 	CancelBlocked(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error)
+}
+
+// VenueAttendanceStore reads which of the Tickets ids attended by their
+// Venue entry (event.VenueAttendedSQL; PostgresStore, MemoryStore): on an
+// Event with no live Session the door writes no check-in, so nothing in
+// Ticket.CheckIns says so. Only those are in the answer.
+type VenueAttendanceStore interface {
+	VenueAttended(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error)
 }
 
 // HolderMayCancel is HolderCancellable for a Ticket that no cancellation

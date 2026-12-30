@@ -27,9 +27,16 @@ How an Event is updated ([ADR 0066](https://github.com/skylab-kulubu/e-skylab/bl
 - `cancelReason` edits a cancelled Event's public reason; on any other Event it is ignored ([event-cancel.md](event-cancel.md)).
 - `id`, `status` and `active` in the body are not read: the status changes only through its endpoints (`publish`, `unpublish`, …) and `active` is derived.
 - A value of the wrong type is `400`; so is `attendanceRule: "ratio"` without a ratio (sent or stored). Rights are checked before the body: who may not edit the Event gets `403` whatever it sends.
+- `endDate` before `startDate` is `400 event_dates_invalid`, on create too. An edit that changes neither date is not held to it, so an Event stored that way can still be edited.
 - The season is not in the body: `POST /v1/seasons/{id}/events/{eventId}` and `DELETE /v1/events/{id}/season` set it.
 - `doorStaffIds` is written only by who may assign door staff; anyone else's is ignored, as before.
 - The form short links are bound again only when the body sends `formUrl`, `formAlias`, `extraFormUrls`, `feedbackFormUrl`, `feedbackFormAlias` or `name` (the name labels them); such a body is also held to the one-place rule of forms (`409 form_in_use`, [event-feedback.md](event-feedback.md#one-place-per-form)). A body without them leaves the links alone, so it cannot take back a link another Event has taken over.
+
+### Two edits at once
+
+An edit is written only on the Event it was checked against. When another write changed the Event in between (linking a form asks Forms, which takes a moment, and no row is locked meanwhile), core reads the Event again, puts the fields **this** body sent over it, checks again and writes; after three tries it answers `409 event_changed` and nothing is written. Two editors who change different fields both keep their change.
+
+A body that sends every field (sky-app's `PUT`) sends the values its reader saw when the page opened, and core cannot tell those from a choice: the later save wins on every field it sends, as before. A client that wants to keep another editor's change sends only the fields its user changed, as the panel does.
 
 ## Season: `PUT`/`PATCH /v1/seasons/{id}`
 

@@ -39,6 +39,11 @@ const (
 	SeriesTieMoreRounds = "more_rounds"
 )
 
+// ErrSeriesAddsScores refuses a Competition whose scores may be below 0
+// (Competition.belowZero) in a Series that adds them up: whoever stayed away
+// would be ahead of who took part.
+const ErrSeriesAddsScores InvalidReason = "series_needs_rank_points"
+
 // istanbul is where a round's day is read.
 var istanbul = func() *time.Location {
 	if loc, err := time.LoadLocation("Europe/Istanbul"); err == nil {
@@ -507,6 +512,43 @@ func (sr Series) points(row roundRow) scoring.Points {
 	default:
 		return row.score
 	}
+}
+
+// belowZero reports whether the Stage's strategy itself gives scores below 0: a
+// judge's points by how far they are from that judge's mean, or the errors of a
+// file of predictions (rmse, mae). What an organizer types in may be below 0 as
+// well, and is what they mean.
+func (st Stage) belowZero() bool {
+	return st.scoresErrors() || st.judged() && scoring.ByZScore(st.Config)
+}
+
+// belowZero reports whether the result has such scores in it. A weighted sum by
+// max or minmax has none, and rank_points gives none.
+func (c Competition) belowZero() bool {
+	rule := c.composite()
+	switch {
+	case len(c.Stages) == 0:
+		return false
+	case rule.Kind == scoring.LastStage:
+		return c.Stages[len(c.Stages)-1].belowZero()
+	}
+	return rule.Normalization == scoring.NormalizeNone && slices.ContainsFunc(c.Stages, Stage.belowZero)
+}
+
+// breaksSeries reports whether c cannot be put into its Series, nor the Series
+// take its Aggregation with c in it: it adds scores up, where a round nobody was
+// in is 0, and c's may be below that.
+func (c Competition) breaksSeries() bool {
+	return (c.seriesAggregation == AggregateSum || c.seriesAggregation == AggregateBestN) && c.belowZero()
+}
+
+// staysInSeries refuses a change that makes c, as it is after it, one its
+// Series cannot add up. One that was so before is left as it is.
+func (c Competition) staysInSeries(after Competition) error {
+	if after.breaksSeries() && !c.breaksSeries() {
+		return ErrSeriesAddsScores
+	}
+	return nil
 }
 
 // currentPeriod is the period today is in, else the last one that ended, nil

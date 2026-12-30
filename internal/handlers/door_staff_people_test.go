@@ -11,15 +11,18 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// GET /v1/events/{eventId}/door-staff over HTTP: the names with the
-// pictures at their public addresses, no e-mail, not cached; a bad id is
+// GET /v1/events/{eventId}/door-staff over HTTP: the names and
+// e-mails with the pictures at their public addresses, not cached; a bad id is
 // 400, no sign-in 401, a member, the door staff and DK 403 and a draft the
-// caller may not see 404.
+// caller may not see 404. A refusal, and the Event the door staff reads, never
+// carry the e-mail: who may not change the list does not read it anywhere.
 func TestDoorStaffRoute(t *testing.T) {
 	t.Parallel()
 	e := newDraftEnv(t)
@@ -28,8 +31,10 @@ func TestDoorStaffRoute(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.users.UpdateProfile(t.Context(), user.User{ID: draftDoor.ID, FirstName: "Elif", LastName: "Kaya",
-		ProfilePictureURL: "profiles/elif.webp"}); err != nil {
+	if _, err := e.users.UpdateProfile(t.Context(), draftDoor.ID, func(u *user.User) error {
+		u.ProfilePictureURL = "profiles/elif.webp"
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	h := NewTicketHandler(ticket.NewService(e.tickets, e.events, authz.NewAuthorizer(authz.DefaultPolicy()), e.users)).
@@ -69,12 +74,9 @@ func TestDoorStaffRoute(t *testing.T) {
 			t.Fatalf("%s: %s", name, raw)
 		}
 		got := body.Items[0]
-		if len(got) != 4 || got["id"] != draftDoor.ID.String() || got["name"] != "Elif Kaya" || got["status"] != "active" ||
+		if len(got) != 5 || got["id"] != draftDoor.ID.String() || got["name"] != "Elif Kaya" || got["email"] != "elif@example.com" || got["status"] != "active" ||
 			got["profilePictureUrl"] != "https://cdn.example.test/profiles/elif.webp" {
 			t.Errorf("%s: %v", name, got)
-		}
-		if strings.Contains(raw, "elif@example.com") {
-			t.Errorf("%s: the answer names the e-mail: %s", name, raw)
 		}
 	}
 	for name, tc := range map[string]struct {
@@ -91,8 +93,35 @@ func TestDoorStaffRoute(t *testing.T) {
 		"a draft of another team":    {draftEditor, e.otherDraft.ID.String(), fiber.StatusNotFound},
 		"an Event that is not there": {draftEditor, uuid.NewString(), fiber.StatusNotFound},
 	} {
-		if status, _, raw := get(tc.ident, tc.eventID); status != tc.want {
-			t.Errorf("%s: %d %s, want %d", name, status, raw, tc.want)
+		if status, _, raw := get(tc.ident, tc.eventID); status != tc.want || strings.Contains(raw, "elif@example.com") {
+			t.Errorf("%s: %d %s, want %d and no e-mail", name, status, raw, tc.want)
 		}
+	}
+	own := draftCall(t, e.app(t, draftDoor), fiber.MethodGet, "/v1/events/"+e.published.ID.String(), "")
+	if own.status != fiber.StatusOK || strings.Contains(string(own.raw), "elif@example.com") || own.body["doorStaffIds"] != nil {
+		t.Errorf("the door staff's Event: %d %s", own.status, own.raw)
+	}
+}
+
+// A new door staff with no active account: 400 door_staff_invalid with whom
+// to take off the list, not a 403 that reads as a missing right.
+func TestDoorStaffWithoutAccountIsNamed(t *testing.T) {
+	t.Parallel()
+	e := newDraftEnv(t)
+	nobody := uuid.New()
+	svc := event.NewServiceWithOptions(e.events, authz.NewAuthorizer(authz.DefaultPolicy()), event.ServiceOptions{
+		OpenAccount: ticket.AccountOpener(e.users, identity.NewMemory()),
+	})
+	app := fiber.New(fiber.Config{ErrorHandler: ErrorHandler})
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals(authn.LocalsIdentity, draftEditor)
+		return c.Next()
+	})
+	app.Patch("/v1/events/:id", NewEventHandler(svc).Patch)
+	got := draftCall(t, app, fiber.MethodPatch, "/v1/events/"+e.published.ID.String(),
+		`{"doorStaffIds":["`+draftDoor.ID.String()+`","`+nobody.String()+`"]}`)
+	if got.status != fiber.StatusBadRequest || got.body["code"] != "door_staff_invalid" ||
+		got.body["reason"] != "inactive_person" || got.body["userId"] != nobody.String() {
+		t.Fatalf("%d %s", got.status, got.raw)
 	}
 }

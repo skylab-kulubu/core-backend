@@ -230,6 +230,10 @@ type Event struct {
 	notifyHolders *bool
 	// changedBy is who saves the update, for the record of that answer.
 	changedBy *uuid.UUID
+	// readUpdatedAt makes the store's Update write only while the Event is
+	// still the one the update was decided on: its UpdatedAt when read.
+	// ErrChanged otherwise; nil writes whatever is stored.
+	readUpdatedAt *time.Time
 }
 
 type GalleryImage struct {

@@ -196,9 +196,9 @@ type Deps struct {
 	// outcome, and serves them on /v1/metrics. Nil counts into nothing.
 	GuestApplyMetrics *handlers.GuestApplyMetrics
 
-	// SkyPassWalletMetrics are SkyPass in Google Wallet's counters
-	// (docs/skypass-google-wallet.md), served on /v1/metrics. Nil leaves
-	// them out.
+	// SkyPassWalletMetrics are SkyPass in Google Wallet's and Apple Wallet's
+	// counters (docs/skypass-google-wallet.md, docs/skypass-apple-wallet.md),
+	// served on /v1/metrics. Nil leaves them out.
 	SkyPassWalletMetrics interface{ Prometheus() string }
 
 	// TicketPage answers the ticket page's public routes
@@ -306,6 +306,21 @@ type Deps struct {
 	// (docs/competition-judging.md). Nil (COMPETITION_JUDGING off) leaves its
 	// routes unserved and the key out.
 	CompetitionJudging *competition.Judging
+
+	// CompetitionPredictions serves the files of predictions of a Stage and its
+	// answer key (docs/competition-predictions.md). Nil (COMPETITION_METRIC off)
+	// leaves its routes unserved.
+	CompetitionPredictions *competition.Predictions
+
+	// CompetitionTeamSignup serves the teams competitors make themselves
+	// (docs/competition-team-signup.md). Nil (COMPETITION_TEAM_SIGNUP off)
+	// leaves its routes unserved.
+	CompetitionTeamSignup *competition.TeamSignup
+
+	// CompetitionFlags serves the tasks solved by their flags
+	// (docs/competition-flags.md). Nil (COMPETITION_CTF off, or without its
+	// key) leaves its routes unserved.
+	CompetitionFlags *competition.Flags
 
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
@@ -876,12 +891,16 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/skypass/card", pass.LookupCard)
 		app.Post("/v1/skypass/qr", body16K, pass.Mint)
 		app.Post("/v1/skypass/verify", body16K, pass.Verify)
-		// SkyPass in Google Wallet (docs/skypass-google-wallet.md): off
-		// answers the status with available false and the rest 503.
+		// SkyPass in Google Wallet (docs/skypass-google-wallet.md) and
+		// Apple Wallet (docs/skypass-apple-wallet.md): off answers the
+		// status with available false and the rest 503.
 		app.Get("/v1/skypass/wallet", pass.WalletStatus)
 		walletLimit := handlers.SkyPassWalletLimit()
 		app.Post("/v1/skypass/wallet/google", body16K, walletLimit, pass.GoogleWalletLink)
 		app.Delete("/v1/skypass/wallet/google", body16K, walletLimit, pass.RevokeGoogleWallet)
+		appleWalletLimit := handlers.SkyPassWalletLimit()
+		app.Post("/v1/skypass/wallet/apple", body16K, appleWalletLimit, pass.AppleWalletPass)
+		app.Delete("/v1/skypass/wallet/apple", body16K, appleWalletLimit, pass.RevokeAppleWallet)
 	}
 
 	if deps.GithubActivity != nil {
@@ -1565,6 +1584,16 @@ func New(deps Deps) *fiber.App {
 	app.Delete("/v1/competitors/:id", body16K, competitors.Delete)
 	app.Post("/v1/competitors/:id/reinstate", body16K, competitors.Reinstate)
 
+	// Ahead of /v1/competitions/:id, which would read "my-teams" as an id.
+	if deps.CompetitionTeamSignup != nil {
+		teams := handlers.NewCompetitionTeamSignupHandler(deps.CompetitionTeamSignup)
+		app.Get("/v1/competitions/my-teams", teams.Mine)
+		app.Post("/v1/competitions/:id/teams", body16K, handlers.LimitTeamSignup(), teams.Open)
+		app.Post("/v1/competitions/:id/teams/join", body16K, handlers.LimitTeamSignup(), teams.Join)
+		app.Post("/v1/competitions/:id/teams/mine/leave", body16K, handlers.LimitTeamSignup(), teams.Leave)
+		app.Post("/v1/competitions/:id/teams/mine/invite", body16K, handlers.LimitTeamSignup(), teams.Invite)
+		app.Delete("/v1/competitions/:id/teams/mine/invite", body16K, handlers.LimitTeamSignup(), teams.DropInvite)
+	}
 	// The competition module (ADR-0068, docs/competitions.md); nil serves
 	// none of its routes.
 	if deps.Competitions != nil {
@@ -1663,6 +1692,16 @@ func New(deps Deps) *fiber.App {
 		app.Delete("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/content", body16K, submissions.RemoveContent)
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/files/:mediaId/link", body16K, submissions.FileLink)
 	}
+	if deps.CompetitionFlags != nil {
+		flags := handlers.NewCompetitionFlagHandler(deps.CompetitionFlags)
+		app.Get("/v1/competitions/:id/stages/:stageId/tasks/mine", flags.Mine)
+		app.Get("/v1/competitions/:id/stages/:stageId/tasks", flags.Tasks)
+		app.Get("/v1/competitions/:id/stages/:stageId/attempts", flags.Attempts)
+		app.Put("/v1/competitions/:id/stages/:stageId/items/:itemId/flags", body256K, flags.SetFlags)
+		app.Put("/v1/competitions/:id/stages/:stageId/items/:itemId/hints", body256K, flags.SetHints)
+		app.Post("/v1/competitions/:id/stages/:stageId/items/:itemId/attempts", body16K, handlers.LimitFlagCalls(), flags.Try)
+		app.Post("/v1/competitions/:id/stages/:stageId/items/:itemId/hints/:hintId/open", body16K, handlers.LimitFlagCalls(), flags.OpenHint)
+	}
 	if deps.CompetitionJudging != nil {
 		judging := handlers.NewCompetitionJudgingHandler(deps.CompetitionJudging)
 		app.Get("/v1/competitions/:id/judges", judging.Judges)
@@ -1676,6 +1715,16 @@ func New(deps Deps) *fiber.App {
 		app.Put("/v1/judging/submissions/:id/scores", body16K, judging.Score)
 		app.Post("/v1/judging/submissions/:id/recuse", body16K, judging.Recuse)
 		app.Post("/v1/judging/submissions/:id/files/:mediaId/link", body16K, judging.FileLink)
+	}
+
+	if deps.CompetitionPredictions != nil {
+		predictions := handlers.NewCompetitionPredictionHandler(deps.CompetitionPredictions)
+		app.Get("/v1/competitions/:id/stages/:stageId/metric-key", predictions.Key)
+		app.Put("/v1/competitions/:id/stages/:stageId/metric-key", body16K, predictions.SetKey)
+		app.Get("/v1/competitions/:id/stages/:stageId/predictions/mine", predictions.Mine)
+		app.Get("/v1/competitions/:id/stages/:stageId/predictions", predictions.List)
+		app.Post("/v1/competitions/:id/stages/:stageId/predictions", body16K, predictions.Submit)
+		app.Put("/v1/competitions/:id/stages/:stageId/predictions/final", body16K, predictions.Select)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)
