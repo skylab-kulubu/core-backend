@@ -11,6 +11,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/account"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/testredis"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -65,10 +66,11 @@ func TestCommittedDeletionCannotReachWorkerOrOutboxBeforeRedisProjection(t *test
 	service := identity.NewServiceWithOptions(directory, store, authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{
 		AccountErasureEnabled: true,
 		AccessProjector:       projector,
+		TeamAudit:             teamaudit.NewMemory(),
 	})
 
 	deleteDone := make(chan error, 1)
-	go func() { deleteDone <- service.DeleteUser(ctx, privileged(), subjectID) }()
+	go func() { deleteDone <- service.DeleteUser(recorded(ctx), privileged(), subjectID) }()
 	select {
 	case <-writer.started:
 	case <-time.After(5 * time.Second):

@@ -1775,6 +1775,16 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%user.lockout.clear%'
 		  AND to_regclass('public.team_audit_records_user_idx') IS NOT NULL`,
+	// The Team audit record takes user.delete and user.logout.
+	20261231100000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''user.delete''%''user.logout''%'`,
+	// The check 20261231100000 widened NOT VALID, validated.
+	20261231100100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''user.delete''%''user.logout''%'`,
 	// The Team audit record's way (docs/team-audit.md): the via column, its
 	// check and the finish-only trigger that keeps it.
 	20261123200000: `
