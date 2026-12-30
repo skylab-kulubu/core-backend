@@ -13,8 +13,8 @@ import (
 )
 
 // GET /v1/events/{eventId}/door-staff: the door staff in the order of doorStaffIds with
-// the name and the picture's key, to who may assign them (the Owner team's
-// Leader, YK); an erased account by "Silinmiş kullanıcı" and no picture, an
+// the name, the e-mail and the picture's key, to who may assign them (the Owner team's
+// Leader, YK); an erased account by "Silinmiş kullanıcı" and no e-mail or picture, an
 // account core has no row of by its id alone. A member is refused, an
 // Event that does not exist is not found.
 func TestService_ListDoorStaffNamesThemForWhoAssigns(t *testing.T) {
@@ -50,15 +50,15 @@ func TestService_ListDoorStaffNamesThemForWhoAssigns(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", who.ID, err)
 		}
-		if len(staff) != 3 || staff[0].ID != unknown || staff[0].Name != "" || staff[0].Status != "" {
+		if len(staff) != 3 || staff[0].ID != unknown || staff[0].Name != "" || staff[0].Email != "" || staff[0].Status != "" {
 			t.Fatalf("%s: %+v", who.ID, staff)
 		}
-		if got := staff[1]; got.ID != named || got.Name != "Ada Lovelace" || got.Status != user.ReadStatusActive ||
+		if got := staff[1]; got.ID != named || got.Name != "Ada Lovelace" || got.Email != "ada@example.com" || got.Status != user.ReadStatusActive ||
 			got.ProfilePictureURL != "profiles/ada.webp" {
 			t.Errorf("%s: named %+v", who.ID, got)
 		}
 		if got := staff[2]; got.ID != erased || got.Name != user.DeletedDisplayName || got.Status == user.ReadStatusActive ||
-			got.ProfilePictureURL != "" {
+			got.Email != "" || got.ProfilePictureURL != "" {
 			t.Errorf("%s: erased %+v", who.ID, got)
 		}
 	}

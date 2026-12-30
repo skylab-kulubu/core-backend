@@ -68,6 +68,10 @@ type ServiceOptions struct {
 	// lists (docs/form-respondents.md#who-may-link-a-form); nil asks
 	// nothing (a test).
 	FormAccess FormAccess
+	// OpenAccount opens core's account row for a new door staff who never
+	// signed in here (docs/door-staff.md); nil opens none, and the database
+	// refuses such a person.
+	OpenAccount AccountOpener
 }
 
 // FormsLinkedHook is told, after the write committed, which forms an Event
@@ -85,7 +89,7 @@ func NewServiceWithOptions(store Store, az authz.Authorizer, options ServiceOpti
 		store: store, authz: az, formLinks: options.FormLinks, media: options.Media,
 		addresses: media.Addresses{Base: options.PublicBase, Mode: options.ImageAddressMode},
 		policy:    policy, teams: options.Teams, coOrganizersWrite: options.CoOrganizersWrite, now: options.Now,
-		formsLinked: options.FormsLinked, formAccess: options.FormAccess,
+		formsLinked: options.FormsLinked, formAccess: options.FormAccess, openAccount: options.OpenAccount,
 		audit: options.Audit, groups: options.Groups,
 	}
 }

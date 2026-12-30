@@ -146,6 +146,9 @@ type service struct {
 	// formAccess tells whether the person may see a form it newly links
 	// (ServiceOptions.FormAccess); nil asks nothing.
 	formAccess FormAccess
+	// openAccount opens the account of a new door staff
+	// (ServiceOptions.OpenAccount); nil opens none.
+	openAccount AccountOpener
 	// audit records the changes of the Co-organizer list in the Team audit
 	// record; nil records none (a test). groups finds the Event's Owner
 	// team's Group, the row's target.
@@ -476,6 +479,9 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in Event) (_ Ev
 			return Event{}, err
 		}
 	}
+	if err := s.openDoorStaff(ctx, in.DoorStaffIDs, nil); err != nil {
+		return Event{}, err
+	}
 	created, err := s.store.Create(ctx, in)
 	if err == nil {
 		s.syncEventForms(ctx, created)
@@ -621,6 +627,10 @@ func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, b
 				}
 			}
 		}
+	}
+	// Last: what opens an account is a change every other check let through.
+	if err := s.openDoorStaff(ctx, in.DoorStaffIDs, existing.DoorStaffIDs); err != nil {
+		return Event{}, err
 	}
 	updated, err := s.store.Update(ctx, in)
 	if err == nil && syncForms {
