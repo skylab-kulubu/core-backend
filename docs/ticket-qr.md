@@ -121,7 +121,8 @@ desk do.
 A Session's door closes a day after both the Event and the Session have
 ended, by their dates now. The Event's end is its end date, else a day after
 its start (an Event without dates has no end); the Session's is its end time,
-else its day's end. The later one counts: a postponed Event's door stays open
+else its day's end. A Session with neither ends a day after its start, else
+after its day's. The later one counts: a postponed Event's door stays open
 while a Session still has its old date, and an Event with no end date keeps
 the door of a Session on its third day. The attendee search goes by the last
 Session that is not cancelled.

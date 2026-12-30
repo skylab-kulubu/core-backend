@@ -263,6 +263,55 @@ func TestSessionDoorOfAThreeDayEventWithoutAnEnd(t *testing.T) {
 	}
 }
 
+// A Session with no end of its own or its day's ends a day after its start,
+// else its day's, as an Event does: the door stays open a day after that.
+func TestSessionDoorOfASessionWithoutAnEnd(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, test := range map[string]struct {
+		session, day time.Duration // How long ago each started; 0: no start.
+		open         bool
+	}{
+		"started today":                       {session: 2 * time.Hour, open: true},
+		"started 47 hours ago":                {session: 47 * time.Hour, open: true},
+		"started 49 hours ago":                {session: 49 * time.Hour},
+		"its day started today":               {day: 2 * time.Hour, open: true},
+		"its day started 49 hours ago":        {day: 49 * time.Hour},
+		"its own start counts, not its day's": {session: 49 * time.Hour, day: 2 * time.Hour},
+		"no date at all":                      {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newUndoFixture(t, event.StatusPublished)
+			ago := func(d time.Duration) *time.Time {
+				if d == 0 {
+					return nil
+				}
+				at := time.Now().Add(-d)
+				return &at
+			}
+			f.ev.StartDate = ago(72 * time.Hour)
+			if _, err := f.events.Update(ctx, f.ev); err != nil {
+				t.Fatal(err)
+			}
+			third, err := f.events.CreateDay(ctx, event.Day{EventID: f.ev.ID, Name: "Day 3", StartDate: ago(test.day)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sess := seedSession(t, f.events, third.ID, "Closing")
+			sess.StartTime = ago(test.session)
+			if _, err := f.events.UpdateSession(ctx, sess); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.svc.CheckIn(ctx, f.staff, f.tk.ID, sess.ID); (err == nil) != test.open || (err != nil && !errors.Is(err, ticket.ErrSessionEnded)) {
+				t.Errorf("check-in: %v, want open %v", err, test.open)
+			}
+			if _, err := f.svc.SearchDoorAttendees(ctx, f.staff, f.ev.ID, "ada"); (err == nil) != test.open {
+				t.Errorf("attendees: %v, want open %v", err, test.open)
+			}
+		})
+	}
+}
+
 // A scan an offline door sends later is judged at the moment it was taken,
 // as at the Event's door (docs/offline-door.md).
 func TestSessionDoorJudgesALateScanAtItsMoment(t *testing.T) {

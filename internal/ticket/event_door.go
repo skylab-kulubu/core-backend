@@ -116,7 +116,8 @@ func (s *service) sessionDoor(ctx context.Context, p authz.Principal, ev event.E
 	return ErrSessionEnded
 }
 
-// sessionEnd is when ev's Session ends: its end time, else its day's end.
+// sessionEnd is when ev's Session ends: its end time, else its day's end,
+// else a day after its start or its day's, as an Event with no end date.
 // For uuid.Nil it is the last end among the Event's live Sessions. Nil when
 // none has one, and for a Session that is not there or is another Event's.
 func (s *service) sessionEnd(ctx context.Context, ev event.Event, sessionID uuid.UUID) (*time.Time, error) {
@@ -124,7 +125,14 @@ func (s *service) sessionEnd(ctx context.Context, ev event.Event, sessionID uuid
 		if sess.EndTime != nil {
 			return sess.EndTime
 		}
-		return day.EndDate
+		if day.EndDate != nil {
+			return day.EndDate
+		}
+		start := sess.StartTime
+		if start == nil {
+			start = day.StartDate
+		}
+		return event.Event{StartDate: start}.EndsAt()
 	}
 	if sessionID != uuid.Nil {
 		sess, day, err := s.ticketSessionDay(ctx, Ticket{EventID: ev.ID}, sessionID)
