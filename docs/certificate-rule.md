@@ -120,10 +120,11 @@ The batch (`certificate_batches.justification`, migration `20261124000000`) is t
 
 ## Automatic attendance finalization
 
-An hour (`certificate.AutoFinalizeDelay`) after an Event's **last live Session** ends, core closes its attendance by itself, as `POST …/certificates/finalize` does, and queues the eligible Tickets' certificates; the issuance worker issues them and queues the `core.certificate` mail ([certificate-mail.md](certificate-mail.md)).
+An hour (`certificate.AutoFinalizeDelay`) after an Event's **last live Session and the Event itself** have ended, core closes its attendance by itself, as `POST …/certificates/finalize` does, and queues the eligible Tickets' certificates; the issuance worker issues them and queues the `core.certificate` mail ([certificate-mail.md](certificate-mail.md)).
 
 - A Session's end is its end time, else its day's end, else the Event's end (the feedback mail's expression). Every live Session counts, counted or not.
-- **Due** when the Event is published and not archived, its rule is not `none`, its switch `attendanceAutoFinalize` is on, its attendance is not closed, it has a live Session, and that end + 1 h is past but no more than 7 days ago (`AutoFinalizeWindow`). An older Event is left to its organizer.
+- The attendance is over at the later of the last live Session's end and the Event's own end date. An Event moved to a later date, its Sessions left on the old one, is not closed until an hour after its new end. An Event with no end date is over with its last Session, unless it starts after it: then a day after its start.
+- **Due** when the Event is published and not archived, its rule is not `none`, its switch `attendanceAutoFinalize` is on, its attendance is not closed, it has a live Session, and that time + 1 h is past but no more than 7 days ago (`AutoFinalizeWindow`). An older Event is left to its organizer.
 - `certificate.MaintainAutoFinalize` runs a pass every minute (worker `certificate auto finalize`). A pass takes a transaction-scoped advisory lock; another replica's pass that finds it taken skips. The state row's key (`certificate_event_state.event_id`) closes an Event once: of two passes, or of a pass and the organizer's manual finalization, the second writes nothing and queues nothing.
 - The system closes it: `attendance_finalized_by` and the batch's `requested_by` are null, `finalized_source` is `auto` (a manual one is `manual`).
 - An Event that fails (its template cannot be resolved, a database error) is skipped, logged with its id and the failure's class, and counted in `core_certificate_auto_finalize_errors_total`; the next pass tries it again. `core_certificate_auto_finalized_total` counts the Events closed. Both are on `/v1/metrics`.
@@ -133,7 +134,7 @@ An hour (`certificate.AutoFinalizeDelay`) after an Event's **last live Session**
 
 **Early manual finalization**. `POST /v1/events/{id}/certificates/finalize` opens when the Event has ended or is undated, as before, **or** its last live Session has ended, without waiting the hour. A running Session still answers `409`; a draft or a cancelled Event refuses it with its reason, as before.
 
-**Summary.** `GET …/certificates/summary` adds `autoFinalizeAt` (last live Session's end + 1 h, while the rule issues, the switch is on, the Event is published and its attendance open, and that time is within the window) and, once closed, `finalizedSource` (`manual` or `auto`).
+**Summary.** `GET …/certificates/summary` adds `autoFinalizeAt` (the later of the last live Session's end and the Event's own + 1 h, while the rule issues, the switch is on, the Event is published and its attendance open, and that time is within the window) and, once closed, `finalizedSource` (`manual` or `auto`).
 
 ## Rescan
 

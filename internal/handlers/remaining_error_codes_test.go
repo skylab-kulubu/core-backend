@@ -51,6 +51,7 @@ func TestRemainingRefusalsCarryTheirCode(t *testing.T) {
 		{"term's end", termError, membershipterm.ErrEndsAtInvalid, 400, "ends_at_invalid", nil},
 		{"term", termError, membershipterm.ErrInvalid, 400, "term_invalid", nil},
 		{"event without a reason", eventError, event.ErrInvalid, 400, "event_invalid", nil},
+		{"event changed meanwhile", eventError, event.ErrChanged, 409, "event_changed", nil},
 		{"ticket without a reason", ticketError, ticket.ErrInvalid, 400, "ticket_request_invalid", nil},
 		{"certificate without a reason", certError, certificate.ErrInvalid, 400, "certificate_invalid", nil},
 	} {
@@ -104,6 +105,7 @@ func TestScheduleRequestsSayWhatToFix(t *testing.T) {
 		{"POST", "/v1/seasons", `{`, "invalid_body", "", ""},
 		{"GET", "/v1/seasons?lifecycle=x", ``, "invalid_query", "param", "lifecycle"},
 		{"POST", "/v1/seasons/" + day + "/events/bad", ``, "invalid_id", "param", "eventId"},
+		{"POST", "/v1/events", `{"name":"Gecekodu","location":"YTÜ","ownerTeam":"WEBLAB","startDate":"2027-03-14T19:00:00Z","endDate":"2027-03-14T18:00:00Z"}`, "event_dates_invalid", "", ""},
 		{"POST", "/v1/event-days", `{}`, "field_required", "field", "eventId"},
 		{"GET", "/v1/event-days/bad", ``, "invalid_id", "param", "id"},
 		{"GET", "/v1/event-days/" + day + "/current-session?at=now", ``, "invalid_query", "param", "at"},

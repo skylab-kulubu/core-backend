@@ -416,6 +416,9 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in Event) (_ Ev
 	if err := validateNameAndLocation(in.Name, in.Location); err != nil {
 		return Event{}, err
 	}
+	if err := validateDates(in); err != nil {
+		return Event{}, err
+	}
 	// A client that sends no status (sky-app, the panel before ADR 0066)
 	// creates a published Event, as it did before there was a status.
 	if in.Status == "" {
@@ -486,6 +489,7 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in Event) (_ Ev
 
 func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, in Event) (Event, error) {
 	return s.update(ctx, p, id, func(existing Event) (Event, error) {
+		in := in // what is kept is read again when the update starts over
 		if in.SeasonID == nil {
 			in.SeasonID = existing.SeasonID
 		}
@@ -514,10 +518,30 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	}, true)
 }
 
+// updateAttempts bounds how often an update starts over because another
+// write changed the Event while it was being decided.
+const updateAttempts = 3
+
 // update writes the Event build makes of the stored one, once p may edit
 // it. syncForms re-binds the Event's form short links after the write.
+// The write takes effect only on the Event it was decided on: when another
+// one got there first (Forms may be asked in between, with no lock held),
+// the update starts over from the Event as it is now, so build puts only
+// what the client sent over the other's change.
 func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, build func(existing Event) (Event, error), syncForms bool) (_ Event, err error) {
 	defer func() { err = s.shownTo(ctx, &p, err) }()
+	for range updateAttempts {
+		updated, err := s.updateRead(ctx, p, id, build, syncForms)
+		if !errors.Is(err, ErrChanged) {
+			return updated, err
+		}
+	}
+	return Event{}, ErrChanged
+}
+
+// updateRead is one attempt of update: ErrChanged when the Event changed
+// after it was read, with nothing written.
+func (s *service) updateRead(ctx context.Context, p authz.Principal, id uuid.UUID, build func(existing Event) (Event, error), syncForms bool) (Event, error) {
 	existing, err := s.store.Get(ctx, id)
 	if err != nil {
 		return Event{}, err
@@ -549,6 +573,13 @@ func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, b
 	if err := s.checkCoOrganizerPersonDates(p, existing, in); err != nil {
 		return Event{}, err
 	}
+	// Dates stored the wrong way round are refused only when they are
+	// written: a client that sends them back unchanged edits the rest.
+	if !sameTime(in.StartDate, existing.StartDate) || !sameTime(in.EndDate, existing.EndDate) {
+		if err := validateDates(in); err != nil {
+			return Event{}, err
+		}
+	}
 	if err := validateNameAndLocation(in.Name, in.Location); err != nil {
 		return Event{}, err
 	}
@@ -577,6 +608,8 @@ func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, b
 	in.ID = existing.ID
 	in.formGuard = nil
 	in.changedBy = lifecycle.ActorID(p.ID)
+	readUpdatedAt := existing.UpdatedAt
+	in.readUpdatedAt = &readUpdatedAt
 	if syncForms {
 		kept := listedForms(existing)
 		if err := s.checkFormAccess(ctx, p, in, kept); err != nil {
@@ -1243,6 +1276,18 @@ func (s *service) RestoreSession(ctx context.Context, p authz.Principal, id uuid
 // fieldRequired names the body's field that was left empty.
 func fieldRequired(field string) error {
 	return &InvalidError{Code: "field_required", Fields: map[string]any{"field": field}}
+}
+
+// validateDates refuses an Event that ends before it starts.
+func validateDates(e Event) error {
+	if e.StartDate != nil && e.EndDate != nil && e.EndDate.Before(*e.StartDate) {
+		return &InvalidError{Code: "event_dates_invalid"}
+	}
+	return nil
+}
+
+func sameTime(a, b *time.Time) bool {
+	return a == b || (a != nil && b != nil && a.Equal(*b))
 }
 
 func validateSession(sess Session) error {

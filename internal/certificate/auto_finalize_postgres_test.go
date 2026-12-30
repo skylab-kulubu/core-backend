@@ -64,8 +64,8 @@ type autoEvent struct {
 	ends []time.Time
 }
 
-// create writes the Event (its end date two days after the last Session, so
-// that only the Sessions' ends matter), its Sessions on one day and a Guest
+// create writes the Event (its end date an hour before the last Session's end,
+// so that only the Sessions' ends matter), its Sessions on one day and a Guest
 // checked in on the first.
 func (f pgAuto) create(t *testing.T, e autoEvent) uuid.UUID {
 	t.Helper()
@@ -74,7 +74,7 @@ func (f pgAuto) create(t *testing.T, e autoEvent) uuid.UUID {
 	if len(e.ends) > 0 {
 		anchor = e.ends[len(e.ends)-1]
 	}
-	start, end := anchor.Add(-6*time.Hour), anchor.Add(48*time.Hour)
+	start, end := anchor.Add(-6*time.Hour), anchor.Add(-time.Hour)
 	status := e.status
 	if status == event.StatusCancelled {
 		status = event.StatusPublished
@@ -212,6 +212,40 @@ func TestPostgresAutoFinalizeSchedule(t *testing.T) {
 	summary, err := f.svc.Summary(ctx, f.leader, due)
 	if err != nil || summary.FinalizedSource != certificate.FinalizedAuto || summary.AttendanceFinalizedAt == nil || summary.AutoFinalizeAt != nil {
 		t.Fatalf("summary %v %+v", err, summary)
+	}
+}
+
+// An Event moved to a later date, its Session left on the old one, is due an
+// hour after its new end and not before, however long ago the Session ended
+// (past the window, too); without an end date a day and an hour after its new
+// start. One with no end date that was not moved is due with its Session.
+func TestPostgresAutoFinalizeWaitsForAPostponedEvent(t *testing.T) {
+	ctx := context.Background()
+	f := newPGAuto(t)
+	five := time.Date(2031, 3, 14, 17, 0, 0, 0, time.UTC)
+	moved := five.Add(14 * 24 * time.Hour)
+	for _, tc := range []struct {
+		name       string
+		start, end any
+		closes     time.Time
+	}{
+		{"no end date, not moved", five.Add(-time.Hour), nil, five.Add(time.Hour)},
+		{"end date", moved.Add(-2 * time.Hour), moved, moved.Add(time.Hour)},
+		{"no end date", moved, nil, moved.Add(25 * time.Hour)},
+	} {
+		id := f.create(t, autoEvent{name: tc.name, rule: certificate.RuleOnce, status: event.StatusPublished, auto: true, ends: []time.Time{five}})
+		if _, err := f.pool.Exec(ctx, `UPDATE events SET start_date = $2, end_date = $3 WHERE id = $1`, id, tc.start, tc.end); err != nil {
+			t.Fatal(err)
+		}
+		if result, err := f.svc.AutoFinalize(ctx, tc.closes.Add(-time.Minute)); err != nil || result.Finalized != 0 || len(result.Errors) != 0 {
+			t.Fatalf("%s: a minute early: %v %+v", tc.name, err, result)
+		}
+		if result, err := f.svc.AutoFinalize(ctx, tc.closes); err != nil || result.Finalized != 1 || len(result.Errors) != 0 {
+			t.Fatalf("%s: %v %+v", tc.name, err, result)
+		}
+		if source, _, batches := f.closed(t, id); source != certificate.FinalizedAuto || strings.Join(batches, ",") != "finalization/system/1" {
+			t.Fatalf("%s: closed %q %v", tc.name, source, batches)
+		}
 	}
 }
 
