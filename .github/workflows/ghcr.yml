@@ -104,7 +104,7 @@ jobs:
             platforms: linux/amd64
             # Its packages come from a dated Debian snapshot: a fresh run would install the same ones.
             stage: ""
-    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@195ce6a56cdcb92b8826efe96d64ba8650f87e08 # v6.0.0
+    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@2a2e6b0ba0794eaebfbd16a24818f9d2d08ae401 # v6.0.1
     with:
       imaj: ghcr.io/skylab-kulubu/${{ matrix.image }}
       baglam: ${{ matrix.context }}
